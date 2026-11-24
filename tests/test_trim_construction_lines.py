@@ -118,3 +118,98 @@ def test_a_hidden_xline_does_not_cut(win):
     t.cancel()
     line = next(e for e in win.document.modelspace() if e.dxftype() == "LINE")
     assert (line.dxf.start.x, line.dxf.end.x) == (0, 10)
+
+
+# -- crossing, fence, sheets, far coordinates ----------------------------------
+
+def _grid(win, x0=0.0, y0=0.0):
+    """Two horizontal lines as cutting edges, 10 apart."""
+    from core import actions
+
+    for dy in (0, 10):
+        win.tools._execute(actions.add_line((x0 - 50, y0 + dy), (x0 + 50, y0 + dy)))
+
+
+def _rays(space):
+    return sorted((e for e in space if e.dxftype() == "RAY"),
+                  key=lambda e: e.dxf.start.y)
+
+
+def test_trim_xlines_with_a_crossing_window(win):
+    from core import actions
+
+    _grid(win)
+    for x in (-3, 3):
+        win.tools._execute(actions.add_xline((x, 0), 90.0))
+    win._on_command_submitted("TRIM")
+    if win.tools.tool.wants_selection:
+        win._on_command_submitted("")
+    win._on_command_submitted("C")
+    win.tools.on_click(5, 7)
+    win.tools.on_click(-5, 3)
+    win.tools.cancel()
+    rays = _rays(win.document.modelspace())
+    assert [(r.dxf.start.y, r.dxf.unit_vector.y) for r in rays] == [
+        pytest.approx((0, -1)), pytest.approx((0, -1)),
+        pytest.approx((10, 1)), pytest.approx((10, 1))]
+
+
+def test_trim_an_xline_and_a_ray_with_a_fence(win):
+    from core import actions
+
+    _grid(win)
+    win.tools._execute(actions.add_xline((-3, 0), 90.0))
+    win.tools._execute(actions.add_ray((3, -5), 90.0))
+    win._on_command_submitted("TRIM")
+    if win.tools.tool.wants_selection:
+        win._on_command_submitted("")
+    win._on_command_submitted("F")
+    win.tools.on_click(-8, 5)
+    win.tools.on_click(8, 5)
+    win._on_command_submitted("")
+    win.tools.cancel()
+    space = win.document.modelspace()
+    assert [r.dxf.start.y for r in _rays(space)] == pytest.approx([0, 10, 10])
+    stub = [e for e in space if e.dxftype() == "LINE" and e.dxf.start.x == 3]
+    assert len(stub) == 1                 # from the ray's base to the first cut
+    assert sorted((stub[0].dxf.start.y, stub[0].dxf.end.y)) == \
+        pytest.approx([-5, 0])
+
+
+@pytest.mark.parametrize("base", [(0.0, 0.0), (1e6 / 3, 8.2e6 / 7)])
+def test_the_cut_of_a_diagonal_xline_lies_on_the_edge(win, base):
+    """The pick chord is 2e6 long: a cut rounded along it landed up to a
+    micron off, so the ray left did not start on its cutting edge."""
+    from core import actions
+
+    x, y = base
+    _grid(win, x, y)
+    win.tools._execute(actions.add_xline((x + 0.123, y + 0.77), 37.3))
+    win._on_command_submitted("TRIM")
+    win._on_command_submitted("")
+    import math
+    k = math.tan(math.radians(37.3))
+    _pick(win, x + 0.123 + (5 - 0.77) / k, y + 5)
+    win.tools.cancel()
+    rays = _rays(win.document.modelspace())
+    assert len(rays) == 2
+    for ray, dy in zip(rays, (0, 10)):
+        assert ray.dxf.start.y == pytest.approx(y + dy, abs=5e-9)
+        assert ray.dxf.start.x == pytest.approx(
+            x + 0.123 + (dy - 0.77) / k, abs=5e-9)
+
+
+def test_trim_an_xline_on_a_sheet(win, qapp):
+    sheet = win.document.doc.layouts.get("Layout1")
+    sheet.add_line((600, 50), (700, 50))
+    sheet.add_xline((650, 0), (0, 1, 0))
+    win.switch_layout("Layout1")
+    win._on_command_submitted("TRIM")
+    if win.tools.tool.wants_selection:
+        win._on_command_submitted("")
+    _pick(win, 650, 30)
+    win.tools.cancel()
+    rays = [e for e in sheet if e.dxftype() == "RAY"]
+    assert len(rays) == 1
+    assert (rays[0].dxf.start.x, rays[0].dxf.start.y) == \
+        pytest.approx((650, 50))

@@ -1840,8 +1840,14 @@ def _fence_crossing(entity, a: Point, b: Point):
     from ezdxf.math import Vec2, intersection_line_line_2d
 
     try:
-        vertices = [Vec2(v) for v in ezpath.make_path(entity).flattening(
-            max(math.dist(a, b) * 1e-4, 1e-9))]
+        if entity.dxftype() in ("XLINE", "RAY"):      # ezdxf has no path of it
+            from core.select import construction_line_segment
+
+            x0, y0, x1, y1 = construction_line_segment(entity)
+            vertices = [Vec2(x0, y0), Vec2(x1, y1)]
+        else:
+            vertices = [Vec2(v) for v in ezpath.make_path(entity).flattening(
+                max(math.dist(a, b) * 1e-4, 1e-9))]
     except Exception:  # noqa: BLE001 -- an object the fence cannot read
         return None
     start, end = Vec2(a), Vec2(b)
@@ -1863,6 +1869,15 @@ def _point_on_entity_near(entity, target: Point):
                entity.dxf.end.x, entity.dxf.end.y)
         u = _param_on_segment(seg, target)
         return (seg[0] + u * (seg[2] - seg[0]), seg[1] + u * (seg[3] - seg[1]))
+    if t in ("XLINE", "RAY"):
+        base, unit = entity.dxf.start, entity.dxf.unit_vector
+        l2 = unit.x * unit.x + unit.y * unit.y
+        if l2 < 1e-24:
+            return None
+        u = ((target[0] - base.x) * unit.x + (target[1] - base.y) * unit.y) / l2
+        if t == "RAY":
+            u = max(u, 0.0)
+        return (base.x + u * unit.x, base.y + u * unit.y)
     if t in ("CIRCLE", "ARC"):
         cx, cy, r = ocs.circle_wcs(entity)
         ang = math.atan2(target[1] - cy, target[0] - cx)

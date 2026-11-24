@@ -156,7 +156,9 @@ def trim_segment(seg: Seg, cutters: list[Seg],
                 y = seg[1] + t * (seg[3] - seg[1])
                 if _on_arc(center, a0, a1, x, y):
                     ts.append(min(max(t, 0.0), 1.0))
-    ts = sorted({round(t, 12) for t in ts if EPS < t < 1.0 - EPS})
+    # One cut per crossing, but at its own place: a construction line comes as
+    # a chord 2e6 long, where rounding t moves the cut a micron off the edge.
+    ts = sorted({round(t, 12): t for t in ts if EPS < t < 1.0 - EPS}.values())
     if not ts:
         return None
     lo = max((t for t in ts if t <= pick_t), default=0.0)
