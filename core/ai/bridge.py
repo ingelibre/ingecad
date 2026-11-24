@@ -29,8 +29,13 @@ from pathlib import Path
 from PySide6.QtCore import QObject
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
-from core.ai.mcp_server import server_name, token_path
+from core.ai.mcp_server import (registry_dir, registry_is_private,
+                                server_name, token_path, window_socket,
+                                window_token)
 
+#: how long a question waits for the user; past it, the answer is no -- a
+#: yes given after the client went away would change the drawing unseen
+CONFIRM_SECONDS = 120
 #: a request bigger than this is not a drawing command: drop the client
 MAX_LINE = 4 * 1024 * 1024
 
@@ -60,9 +65,15 @@ class Bridge(QObject):
                  token_file: Path | None = None) -> None:
         super().__init__(window)
         self.window = window
+        from core.ai.documents import instance_id
+
+        #: a name given by the caller is the only one to try
+        self._fixed = name is not None
         self.name = name or server_name()
         self.token_file = token_file or token_path()
+        self.instance_id = instance_id(window)
         self.token = ""
+        self._busy = False
         self._buffers: dict[QLocalSocket, bytes] = {}
         self._trusted: set = set()
         self._server = QLocalServer(self)
@@ -71,27 +82,61 @@ class Bridge(QObject):
 
     # -- asking the user (a method, so tests can answer) --------------------------
     def confirm(self, question: str) -> bool:
+        from PySide6.QtCore import QTimer
         from PySide6.QtWidgets import QMessageBox
 
         from core.i18n import tr
 
-        answer = QMessageBox.question(self.window, tr("AI Assistant"),
-                                      question + "\n\n" + tr("Allow it?"))
-        return answer == QMessageBox.Yes
+        box = QMessageBox(QMessageBox.Question, tr("AI Assistant"),
+                          question + "\n\n" + tr("Allow it?"),
+                          QMessageBox.Yes | QMessageBox.No, self.window)
+        box.setDefaultButton(QMessageBox.No)
+        timer = QTimer(box)
+        timer.setSingleShot(True)
+        timer.timeout.connect(box.reject)
+        timer.start(CONFIRM_SECONDS * 1000)
+        return box.exec() == QMessageBox.Yes
 
     # -- on and off ------------------------------------------------------------------
     def listen(self) -> bool:
-        """Start serving. False when another IngeCAD already does."""
+        """Start serving. The first window takes the socket that always
+        was; another one gets its own in the windows' folder, where the
+        MCP process finds it."""
         from core.single_instance import running
 
         if running(self.name):
-            return False
+            if self._fixed:
+                return False
+            try:
+                registry_dir().mkdir(parents=True, exist_ok=True, mode=0o700)
+            except OSError:
+                return False
+            if not registry_is_private():
+                return False
+            self._forget_dead_windows()
+            self.name = window_socket(self.instance_id)
+            self.token_file = window_token(self.instance_id)
         QLocalServer.removeServer(self.name)     # a crashed one's socket
         if not self._server.listen(self.name):
             return False
         self.token = _random.token_hex(32)
-        _write_token(self.token_file, self.token)
+        try:
+            _write_token(self.token_file, self.token)
+        except OSError:
+            self._server.close()
+            return False
         return True
+
+    @staticmethod
+    def _forget_dead_windows() -> None:
+        """Windows that crashed left their token and socket behind."""
+        from core.ai.mcp_server import window_ids
+        from core.single_instance import running
+
+        for ident in window_ids():
+            if not running(window_socket(ident)):
+                QLocalServer.removeServer(window_socket(ident))
+                window_token(ident).unlink(missing_ok=True)
 
     def is_listening(self) -> bool:
         return self._server.isListening()
@@ -168,17 +213,27 @@ class Bridge(QObject):
             if self.token and _random.compare_digest(
                     str(message.get("token", "")), self.token):
                 self._trusted.add(socket)
-                self._send(socket, {"ok": True})
+                self._send(socket, {"ok": True,
+                                    "instance_id": self.instance_id})
             else:
                 self._send(socket, {"error": "bad token"})
                 self._drop(socket)
+            return
+        if message.get("list") is True:
+            # the catalogue of this window: the core's tools and those of
+            # its active plugins, which the MCP process cannot know
+            from core.ai import tools as ai
+
+            self._send(socket, {"id": message.get("id"),
+                                "result": {"tools": ai.tool_list()}})
             return
         self._send(socket, {"id": message.get("id"),
                             "result": self._call(message)})
 
     def _call(self, message: dict):
+        """Always an answer: a client left without one waits for nothing."""
+        from core.ai import documents
         from core.ai import tools as ai
-        from core.i18n import tr
 
         name = str(message.get("call", ""))
         args = message.get("arguments") or {}
@@ -186,6 +241,46 @@ class Bridge(QObject):
             return {"error": "arguments must be an object"}
         if self.window.document is None:
             self.window.new_document()
+        if name == "list_documents":
+            return {"documents": documents.describe_documents(self.window)}
+        if self._busy:
+            # a tool that is opening or saving runs an event loop of its
+            # own: another call would change the drawing under it
+            return {"error": "IngeCAD is still working on another call: "
+                             "try again in a moment"}
+        from PySide6.QtWidgets import QApplication
+
+        if QApplication.activeModalWidget() is not None:
+            return {"error": "IngeCAD is saving, or the user has a dialog "
+                             "open: try again when it is closed"}
+        self._busy = True
+        try:
+            return encode(self._run(name, dict(args)))
+        except ai.ToolError as exc:
+            return {"error": str(exc)}
+        except Exception as exc:             # noqa: BLE001 -- answered, not lost
+            import logging
+
+            logging.getLogger(__name__).exception("the MCP call %s failed", name)
+            return {"error": f"{name} failed: {type(exc).__name__}: {exc}"}
+        finally:
+            self._busy = False
+
+    def _run(self, name: str, args: dict):
+        from core.ai import documents
+        from core.ai import tools as ai
+        from core.i18n import tr
+
+        ident = args.pop("document_id", None)
+        if name not in documents.WINDOW_TOOLS:
+            if ident is not None:
+                documents.go_to(self.window, str(ident))
+            elif documents.count(self.window) > 1:
+                raise ai.ToolError("several drawings are open: say which one "
+                                   "with document_id (list_documents)")
         with ai.Turn(self.window, tr("AI")):
             result = ai.call(self.window, name, args, confirm=self.confirm)
-        return encode(result)
+        if isinstance(result, dict):
+            result.setdefault("document_id",
+                              documents.document_id(self.window))
+        return result

@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import base64
 import math
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -123,6 +124,10 @@ def call(host, name: str, args: Optional[dict] = None,
     document = getattr(host, "document", None)
     if document is None:
         return {"error": "no drawing is open"}
+    history = host.history
+    session = _session(host)
+    mark = history.depth
+    said: list = []                          # what cancelled dialogs said
     try:
         expected = args.pop("expected_revision", None)
         if tool.mutates and expected is not None \
@@ -135,17 +140,61 @@ def call(host, name: str, args: Optional[dict] = None,
             if question and (confirm is None or not confirm(question)):
                 raise ToolError("the user declined: " + question)
         host.command_line.echo(tr("AI: {tool}", tool=name))
-        result = tool.handler(host, **args)
-    except ToolError as exc:
-        return {"error": str(exc), "revision": document.revision}
-    except TypeError as exc:                 # arguments the schema refuses
-        return {"error": f"bad arguments for {name}: {exc}",
-                "revision": document.revision}
+        from core.ai import quiet
+
+        _CONFIRM.append(confirm)
+        try:
+            with quiet.no_dialogs() as said:
+                result = tool.handler(host, **args)
+        finally:
+            _CONFIRM.pop()
+    except Exception as exc:                 # noqa: BLE001 -- told to the model
+        # a tool that gave up half-way leaves nothing behind -- in ITS
+        # drawing: one that opened another has not touched this one's steps
+        if tool.mutates and _session(host) is session \
+                and history.depth > mark:
+            plugin_context(host).undo_to(mark)
+        if isinstance(exc, ToolError):
+            reason = str(exc)
+        elif isinstance(exc, TypeError):     # arguments the schema refuses
+            reason = f"bad arguments for {name}: {exc}"
+        else:
+            import logging
+
+            logging.getLogger(__name__).exception("the AI tool %s failed", name)
+            reason = f"{name} failed: {type(exc).__name__}: {exc}"
+        if said:
+            reason += " (IngeCAD said: " + " / ".join(said) + ")"
+        return {"error": reason, "revision": host.document.revision}
     if isinstance(result, Image):
         return result
     result = dict(result or {})
+    if said:
+        result["messages"] = list(said)
     result["revision"] = host.document.revision
     return result
+
+
+#: who asks the user, for the calls running now (a tool that only learns
+#: half-way that it needs a yes: run_command). Last one is the innermost.
+_CONFIRM: list = []
+
+
+def ask_user(question: str) -> None:
+    """The user's yes to ``question``, or a ToolError."""
+    from core.ai import quiet
+
+    confirm = _CONFIRM[-1] if _CONFIRM else None
+    with quiet.letting_dialogs():
+        if confirm is None or not confirm(question):
+            raise ToolError("the user declined: " + question)
+
+
+def _session(host):
+    """The drawing tab in front (views.document_tabs), or the document of a
+    host without tabs."""
+    current = getattr(host, "current_session", None)
+    return current() if current is not None else host.document
 
 
 class Turn:
@@ -161,18 +210,123 @@ class Turn:
         self.host = host
         self.name = name
         self._since = 0
+        self._outer = None
 
     def __enter__(self) -> "Turn":
-        self._since = len(self.host.history._undo)
+        self._outer = getattr(self.host, "_ai_turn", None)
+        self.host._ai_turn = self
+        self.mark()
         return self
 
-    def __exit__(self, *exc) -> None:
+    def mark(self) -> None:
+        """What comes after belongs to this turn."""
+        self._since = len(self.host.history._undo)
+
+    def fold(self) -> None:
+        """What came since the mark becomes one step."""
         history = self.host.history
         # an undo inside the turn may have taken the stack below the start
-        self.host.history.fold(min(self._since, len(history._undo)), self.name)
+        history.fold(min(self._since, len(history._undo)), self.name)
+
+    def __exit__(self, *exc) -> None:
+        self.host._ai_turn = self._outer
+        self.fold()
         changed = getattr(getattr(self.host, "tools", None), "changed", None)
         if changed is not None:
             changed.emit()
+
+
+@contextmanager
+def changing_drawing(host):
+    """Around a switch to another drawing: every turn under way folds what
+    it did in the one it leaves -- the history is per drawing -- and starts
+    counting in the other."""
+    turns, turn = [], getattr(host, "_ai_turn", None)
+    while turn is not None:
+        turns.append(turn)
+        turn = turn._outer
+    for turn in turns:                       # innermost first
+        turn.fold()
+    try:
+        yield
+    finally:
+        for turn in turns:
+            turn.mark()
+
+
+# -- plugins' tools (PluginSpec.ai_tools, plugin contract level 3) -------------
+
+#: owner -> [names, activation count]: a plugin is activated once per window
+#: and the catalogue is one per process, as the reactors are.
+_PLUGIN_TOOLS: dict[str, list] = {}
+
+
+def register_plugin_tools(owner: str, tools) -> None:
+    """Add a plugin's tools (core.plugins.AiTool) to the catalogue, for the
+    in-app assistant and for MCP alike.
+
+    Each name must start with ``<owner>_`` -- a model sees one flat list,
+    and the prefix says whose tool it is -- use lowercase letters, digits
+    and underscores (what every MCP client accepts) and not exist yet. The
+    handler receives a PluginContext, never the window; a tool that
+    ``mutates`` gets ``expected_revision`` and runs inside the assistant's
+    single undo step like the core's own."""
+    import re
+
+    entry = _PLUGIN_TOOLS.get(owner)
+    if entry is not None:
+        entry[1] += 1
+        return
+    names = []
+    for tool in tools:
+        name = tool.name
+        if not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", name) \
+                or not name.startswith(owner.lower() + "_"):
+            raise ValueError(f"AI tool {name!r} must be lowercase and start "
+                             f"with {owner.lower() + '_'!r}")
+        if name in TOOLS or name in names:
+            raise ValueError(f"AI tool {name!r} already exists")
+        names.append(name)
+    for tool in tools:
+        _tool(tool.name, tool.description, tool.properties, tool.required,
+              mutates=tool.mutates,
+              confirm_text=_plugin_confirm(tool.confirm_text))(
+                  _plugin_handler(tool.handler))
+    _PLUGIN_TOOLS[owner] = [names, 1]
+
+
+def unregister_plugin_tools(owner: str) -> None:
+    entry = _PLUGIN_TOOLS.get(owner)
+    if entry is None:
+        return
+    entry[1] -= 1
+    if entry[1] <= 0:
+        for name in entry[0]:
+            TOOLS.pop(name, None)
+        del _PLUGIN_TOOLS[owner]
+
+
+def plugin_context(host):
+    from core.plugins import PluginContext
+
+    line = getattr(host, "command_line", None)
+    return PluginContext(host=host, echo=getattr(line, "echo", None)
+                         or (lambda text: None))
+
+
+def _plugin_handler(handler):
+    def run(host, **args):
+        return handler(plugin_context(host), **args)
+    return run
+
+
+def _plugin_confirm(confirm_text):
+    if confirm_text is None:
+        return None
+
+    def ask(host, args):
+        return confirm_text(plugin_context(host), args)
+    return ask
 
 
 def tool_list() -> list[dict]:
@@ -197,7 +351,8 @@ def _space(host):
 
 def _entities(host, handles) -> list:
     """The live entities of the current space with these handles; an
-    unknown handle or one on a locked layer is an error, not a skip -- the
+    unknown handle, one on a locked layer or a plugin's derived geometry
+    without its owner (core/derived.py) is an error, not a skip -- the
     model must know its change did not happen."""
     space = _space(host)
     doc = host.document.doc
@@ -219,6 +374,13 @@ def _entities(host, handles) -> list:
                         + ", ".join(map(str, missing)))
     if locked:
         raise ToolError("on a locked layer: " + ", ".join(map(str, locked)))
+    from core import derived
+
+    found, refused = derived.user_editable(found)
+    if refused:
+        raise ToolError("derived geometry, modified only with the object it "
+                        "comes from: "
+                        + ", ".join(e.dxf.handle for e in refused))
     return found
 
 
@@ -334,8 +496,12 @@ def list_layers(host):
         layers.append({"name": layer.dxf.name, "color": abs(layer.color),
                        "linetype": layer.dxf.get("linetype", "Continuous"),
                        "on": layer.is_on(), "frozen": layer.is_frozen(),
+                       "visible": layer.is_on() and not layer.is_frozen(),
                        "locked": layer.is_locked()})
-    return {"layers": layers}
+    from core import layers as layer_ops
+
+    return {"layers": layers,
+            "current": layer_ops.current_layer_name(host.document)}
 
 
 @_tool("list_styles", "The text and dimension styles, and which are current.")
@@ -703,18 +869,34 @@ def save_drawing(host, path=None):
 
 
 @_tool("export_pdf",
-       "Plot the drawing's extents to a PDF file, fitted to the paper.",
+       "A PDF of the model's extents fitted to the paper, or of a sheet "
+       "(`layout`) at its own size and scale.",
        {"path": {"type": "string"},
         "paper": {"type": "string", "enum": ["A4", "A3", "A2", "A1", "A0",
                                              "Letter"]},
-        "landscape": {"type": "boolean"}},
+        "landscape": {"type": "boolean"}, "layout": {"type": "string"}},
        ["path"], confirm_text=_overwrite_question)
-def export_pdf(host, path, paper="A4", landscape=True):
+def export_pdf(host, path, paper="A4", landscape=True, layout=None):
     from formats import pdf_out
 
     target = _absolute(path)
     if target.suffix.lower() != ".pdf":
         raise ToolError("the file must end in .pdf")
+    if layout is not None and str(layout).casefold() != "model":
+        from core import layouts
+
+        name = next((n for n in layouts.layout_names(host.document)
+                     if n.casefold() == str(layout).casefold()), None)
+        if name is None:
+            raise ToolError(f"no layout {layout!r} (list_layouts)")
+        pdf_out.publish(host.document, [name], str(target))
+        return {"exported": str(target), "layout": name}
     printer = pdf_out.make_pdf_printer(str(target), paper, bool(landscape))
     pdf_out.plot(host.document, printer)
     return {"exported": str(target)}
+
+
+# the rest of the catalogue registers itself here
+from core.ai import documents  # noqa: E402,F401
+from core.ai import drawing_tools  # noqa: E402,F401
+from core.ai import run_command  # noqa: E402,F401
