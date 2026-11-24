@@ -4782,6 +4782,18 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         self._vp_view_changed_by_command()
         return True
 
+    def vp_zoom_extents(self) -> bool:
+        """The wheel's double-click while a viewport is active: ZOOM Extents
+        of the model inside it. False when there is none, or it is locked
+        (the canvas then fits the sheet)."""
+        from core import layouts as layout_ops
+
+        vp = self._active_vp
+        if vp is None or not vp.is_alive or layout_ops.is_viewport_locked(vp):
+            return False
+        self._zoom_option("E")
+        return True
+
     def cycle_active_viewport(self) -> None:
         """Ctrl+R: make the next viewport of the layout current (AutoCAD)."""
         from core import layouts as layout_ops
