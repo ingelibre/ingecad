@@ -3286,7 +3286,12 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
     def new_document(self, template: str | None = None) -> None:
         from core import templates as templates_mod
 
-        document = templates_mod.new_document(template or self.startup_template())
+        key = template or self.startup_template()
+        if key == templates_mod.FILE_TEMPLATE:
+            if self._new_from_template_file():
+                return
+            key = templates_mod.DEFAULT_TEMPLATE
+        document = templates_mod.new_document(key)
         self._tab_for_new_document(document)      # a tab of its own (#71)
         self.document = document
         self._autosave_arm()          # a new drawing, a new countdown
@@ -3310,6 +3315,28 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
             self._xrefs_panel.refresh()    # not the last drawing's references
         self.setWindowTitle(f"IngeCAD — {tr('Untitled')}")
         self._refresh_file_tabs()
+
+    def _new_from_template_file(self) -> bool:
+        """New, from the drawing set in Options > Files. False, and said,
+        when it cannot be read: New then starts from the units template."""
+        from core import templates as templates_mod
+        from render.backend import build_scene
+        from views.startup_dialog import template_file
+
+        path = Path(template_file())
+        try:
+            document = templates_mod.new_from_file(path)
+            # its model, empty as it usually is, unless it was left on a sheet
+            scene = build_scene(
+                document, "Model" if document.doc.header.get("$TILEMODE", 1)
+                else None)
+        except Exception as exc:  # noqa: BLE001 - reported, New goes on
+            self.command_line.echo(
+                tr("Cannot use the template {name}: {error}",
+                   name=path.name, error=str(exc)))
+            return False
+        self._show_document(document, scene)
+        return True
 
     # -- classic toolbars (Draw left, Modify top) ------------------------------
     def _build_toolbars(self) -> None:
@@ -6529,12 +6556,17 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         return self._write_document(
             path, dxf_2000=key == "dxf2000" and path.suffix.lower() == ".dxf")
 
-    def _save_formats(self) -> list[tuple[str, str]]:
+    def _save_formats(self, starting: str = "") -> list[tuple[str, str]]:
         """What Save As offers, as (key, filter), the one it starts on
-        first: DWG r2000 (LibreDWG, bundled); DXF in the drawing's own
-        version, always exact; DXF R2000 for programs that read no later."""
-        return [("dwg", tr("DWG (*.dwg)")), ("dxf", tr("DXF (*.dxf)")),
-                ("dxf2000", tr("DXF 2000 (*.dxf)"))]
+        first (the one set in Options): DWG r2000 (LibreDWG, bundled); DXF in
+        the drawing's own version, always exact; DXF R2000 for programs that
+        read no later."""
+        from views.options_dialog import save_format
+
+        starting = starting or save_format()
+        formats = [("dwg", tr("DWG (*.dwg)")), ("dxf", tr("DXF (*.dxf)")),
+                   ("dxf2000", tr("DXF 2000 (*.dxf)"))]
+        return sorted(formats, key=lambda entry: entry[0] != starting)
 
     def _save_filters(self) -> str:
         return ";;".join(text for _key, text in self._save_formats())
@@ -7082,6 +7114,21 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
             recent_mod.add(document.path)
             self._refresh_recent_menu()
         self._open_as_template = False
+        self._show_document(document, scene)
+        if scene.layout_name:
+            # Saved on a layout tab ($TILEMODE) or empty modelspace fallback.
+            self.command_line.echo(
+                tr("Opened {name} — showing layout \"{layout}\"",
+                   name=document.name, layout=scene.layout_name))
+        elif scene.skipped:
+            self.command_line.echo(
+                tr("Opened {name} — {count} damaged entities could not be drawn",
+                   name=document.name, count=len(scene.skipped)))
+        else:
+            self.command_line.echo(tr("Opened {name}", name=document.name))
+
+    def _show_document(self, document: Document, scene) -> None:
+        """A drawing read from a file, in a tab, with its scene."""
         self._tab_for_new_document(document)      # a tab of its own (#71)
         self.document = document
         self._autosave_arm()          # a new drawing, a new countdown
@@ -7112,17 +7159,6 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
             self._refresh_props_toolbar()
         self.setWindowTitle(f"IngeCAD — {document.name}")
         self._refresh_file_tabs()
-        if scene.layout_name:
-            # Saved on a layout tab ($TILEMODE) or empty modelspace fallback.
-            self.command_line.echo(
-                tr("Opened {name} — showing layout \"{layout}\"",
-                   name=document.name, layout=scene.layout_name))
-        elif scene.skipped:
-            self.command_line.echo(
-                tr("Opened {name} — {count} damaged entities could not be drawn",
-                   name=document.name, count=len(scene.skipped)))
-        else:
-            self.command_line.echo(tr("Opened {name}", name=document.name))
 
     def _on_open_failed(self, error: str) -> None:
         self._set_busy("")

@@ -158,6 +158,31 @@ def new_document(key: str = DEFAULT_TEMPLATE):
     return document
 
 
+#: The key of "a drawing file of mine" among the templates' own.
+FILE_TEMPLATE = "file"
+
+
+def new_from_file(path):
+    """A fresh Document with the content and settings of a drawing file
+    (.dwg, .dwt or .dxf), and no file of its own: saving it asks where,
+    and the template is never written over."""
+    from pathlib import Path
+
+    from core.document import Document
+
+    path = Path(path)
+    if path.suffix.lower() in (".dwg", ".dwt"):
+        from formats.dwg_bridge import load_dwg
+
+        document = load_dwg(path)
+    else:
+        document = Document.load(path)
+    document.path = None
+    document.doc.filename = None
+    document.dirty = False
+    return document
+
+
 _MLEADER_LENGTHS = {"char_height": 4.0, "arrow_head_size": 4.0,
                     "landing_gap_size": 2.0, "dogleg_length": 8.0,
                     "break_gap_size": 3.75}

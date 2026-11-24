@@ -374,10 +374,10 @@ def test_options_dialog_persists_what_it_offers(qapp, clean_settings):
             "Files", "Open and Save", "Display", "Drafting",
             "User Preferences", "Selection"]
 
-        # the Files tab offers the three template units and shows the
+        # the Files tab offers every unit and a drawing file, and shows the
         # current one; applying it is left alone (see above)
         assert {dlg.template.itemData(i) for i in range(dlg.template.count())} \
-            == {"mm", "cm", "m"}
+            == {"mm", "cm", "m", "in", "file"}
         dlg.show_lwt.setChecked(not win.viewport.lwt_on)
         wanted_lwt = dlg.show_lwt.isChecked()
         dlg.right_click.setCurrentIndex(

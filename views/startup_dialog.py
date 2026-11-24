@@ -41,6 +41,14 @@ THUMB_VIEW = QSize(160, 100)
 
 SETTING_SHOW = "startup/show"
 SETTING_TEMPLATE = "startup/template"
+#: The drawing new ones start from while the template is FILE_TEMPLATE.
+SETTING_TEMPLATE_FILE = "startup/template_file"
+
+
+def template_file() -> str:
+    from PySide6.QtCore import QSettings
+
+    return str(QSettings().value(SETTING_TEMPLATE_FILE, "") or "")
 
 
 class _ThumbnailWorker(QThread):
@@ -127,6 +135,11 @@ class StartupDialog(QDialog):
             item = QListWidgetItem(
                 f"{tr(template.name)}\n{tr(template.description)}")
             item.setData(Qt.UserRole, template.key)
+            self.templates.addItem(item)
+        own = template_file()          # the one set in Options > Files
+        if own:
+            item = QListWidgetItem(f"{Path(own).name}\n{own}")
+            item.setData(Qt.UserRole, templates_mod.FILE_TEMPLATE)
             self.templates.addItem(item)
         self.templates.itemDoubleClicked.connect(self._start_template)
 
