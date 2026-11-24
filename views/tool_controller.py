@@ -475,6 +475,7 @@ class ToolController(QObject):
         self._grips_cache = None
         self._sel_entities_cache = None
         self._warmers: set = set()        # background cache builders
+        self._weight_cache = None         # see _space_weight
         # Selection state (idle noun set, or the set a tool is acquiring).
         self.index: Optional[GeometryIndex] = None
         self._step_told = frozenset()
@@ -524,6 +525,7 @@ class ToolController(QObject):
         coming back keeps its undo and redo (#71)."""
         self.snap_engine = SnapEngine(document)
         self._model_snap_engine = None
+        self._weight_cache = None
         self._through_vp = {}
         self.lastpoint = (0.0, 0.0)
         self.index = GeometryIndex(document)
@@ -576,9 +578,34 @@ class ToolController(QObject):
         document = self.window.document
         try:
             return document is not None and \
-                len(document.current_space()) > WARM_GUARD
+                self._space_weight(document, document.current_space()) \
+                > WARM_GUARD
         except Exception:  # noqa: BLE001
             return False
+
+    def _space_weight(self, document, space) -> int:
+        """How many objects the snap engine walks for ``space``: what its
+        block references draw counts. A plan drawn as a dozen references
+        counted as a dozen objects, and the first mouse move built its
+        cache on the GUI thread while the warmer built it too. An external
+        reference is unknown until it is read: it always waits."""
+        key = (id(document), document.revision, space.layout_key)
+        if self._weight_cache is not None and self._weight_cache[0] == key:
+            return self._weight_cache[1]
+        weight = len(space)
+        if weight <= WARM_GUARD:
+            from core import xrefs
+            from render.parallel import cost_model
+
+            cost = cost_model(document.doc)
+            for e in space:
+                if e.dxftype() != "INSERT":
+                    continue
+                weight += WARM_GUARD + 1 if xrefs.is_xref_insert(e) else cost(e)
+                if weight > WARM_GUARD:
+                    break
+        self._weight_cache = (key, weight)
+        return weight
 
     def _on_caches_warm(self, document, index, engine, revision,
                         space, model_engine=None) -> None:
@@ -2618,6 +2645,11 @@ class ToolController(QObject):
         """Re-run the snap search where the cursor is (in space units)."""
         if self.snap_engine is None or self.tool is None:
             return
+        if self.caches_warming():
+            # as on_hover: picking a one-shot snap must not build the cache
+            # the warmer is already building
+            self.snap_hit = None
+            return
         wx, wy = self._cursor
         kinds = self.snap_kinds()
         self.snap_hit = (self._find_snap(
@@ -3080,6 +3112,10 @@ class ToolController(QObject):
                 continue
             scale = layout_ops.viewport_scale(vp) or 1.0
             engine = self._model_snap_engine
+            if engine is None and self._warmers and self._space_weight(
+                    self.window.document,
+                    self.window.document.doc.modelspace()) > WARM_GUARD:
+                return None         # the warmer is building it (see on_hover)
             if engine is None:
                 engine = SnapEngine(self.window.document,
                                     space=self.window.document.doc.modelspace())
