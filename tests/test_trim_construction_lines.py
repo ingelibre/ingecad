@@ -213,3 +213,105 @@ def test_trim_an_xline_on_a_sheet(win, qapp):
     assert len(rays) == 1
     assert (rays[0].dxf.start.x, rays[0].dxf.start.y) == \
         pytest.approx((650, 50))
+
+
+# -- EXTEND takes a ray (#150) -------------------------------------------------
+
+def _extend(win, x, y):
+    win._on_command_submitted("EXTEND")
+    if win.tools.tool.wants_selection:
+        win._on_command_submitted("")
+    _pick(win, x, y)
+    win.tools.cancel()
+
+
+def _boundary_line(actions, add):
+    add(actions.add_line((-20, -5), (-20, 5)))
+
+
+def _boundary_xline(actions, add):
+    add(actions.add_xline((-20, 0), 90.0))
+
+
+def _boundary_ray(actions, add):
+    add(actions.add_ray((-20, -5), 90.0))
+
+
+def _boundary_circle(actions, add):
+    add(actions.add_circle((-25, 0), 5))
+
+
+@pytest.mark.parametrize("boundary", [
+    _boundary_line, _boundary_xline, _boundary_ray, _boundary_circle])
+@pytest.mark.parametrize("pick", [1.0, 80.0])
+def test_extend_a_ray_takes_its_base_back_to_the_boundary(win, boundary, pick):
+    from core import actions
+
+    t = win.tools
+    boundary(actions, t._execute)
+    t._execute(actions.add_line((50, -5), (50, 5)))      # ahead: no end there
+    t._execute(actions.add_ray((0, 0), 0.0))
+    old = _ray_at(win, 0.0).dxf.handle
+    _extend(win, pick, 0)
+    ray = next(e for e in win.document.modelspace() if e.dxftype() == "RAY"
+               and e.dxf.unit_vector.x > 0.5)
+    assert (ray.dxf.start.x, ray.dxf.start.y) == pytest.approx((-20, 0))
+    assert (ray.dxf.unit_vector.x, ray.dxf.unit_vector.y) == \
+        pytest.approx((1, 0))
+    win._on_command_submitted("U")
+    ray = _ray_at(win, 0.0)
+    assert ray is not None and ray.dxf.handle == old
+
+
+def _ray_at(win, x):
+    return next((e for e in win.document.modelspace() if e.dxftype() == "RAY"
+                 and abs(e.dxf.start.x - x) < 1e-9
+                 and e.dxf.unit_vector.x > 0.5), None)
+
+
+def test_extend_a_ray_keeps_its_layer_and_stops_at_the_nearest(win):
+    from core import actions
+
+    t = win.tools
+    for x in (-40, -20):
+        t._execute(actions.add_line((x, -5), (x, 5)))
+    t._execute(actions.add_ray((0, 0), 0.0))
+    ray = _ray_at(win, 0.0)
+    ray.dxf.color = 3
+    _extend(win, 5, 0)
+    ray = next(e for e in win.document.modelspace() if e.dxftype() == "RAY")
+    assert ray.dxf.start.x == pytest.approx(-20) and ray.dxf.color == 3
+
+
+def test_extend_a_ray_with_nothing_behind_changes_nothing(win):
+    from core import actions
+
+    t = win.tools
+    t._execute(actions.add_line((50, -5), (50, 5)))
+    t._execute(actions.add_ray((0, 0), 0.0))
+    revision = win.document.revision
+    _extend(win, 5, 0)
+    assert win.document.revision == revision
+    assert _ray_at(win, 0.0) is not None
+
+
+@pytest.mark.parametrize("how", ["C", "F"])
+def test_extend_rays_by_crossing_and_by_fence(win, how):
+    from core import actions
+
+    t = win.tools
+    t._execute(actions.add_line((-20, -50), (-20, 50)))
+    for y in (0, 4):
+        t._execute(actions.add_ray((0, y), 0.0))
+    win._on_command_submitted("EXTEND")
+    if t.tool.wants_selection:
+        win._on_command_submitted("")
+    win._on_command_submitted(how)
+    t.on_click(8, 6)
+    t.on_click(6, -2)
+    if how == "F":
+        win._on_command_submitted("")
+    t.cancel()
+    starts = [e.dxf.start.x for e in win.document.modelspace()
+              if e.dxftype() == "RAY"]
+    assert starts == pytest.approx([-20, -20])
