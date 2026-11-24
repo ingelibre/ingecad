@@ -1183,8 +1183,10 @@ class TolerantFrontend(Frontend):
         # entity and any open children). Unwind to this depth or the stale
         # frames own every entity drawn afterwards — their vertices become
         # invisible to hide_handles and inherit the wrong kind/group.
+        # ezdxf's own stack: every backend keeps it, the plot's included.
         backend = getattr(self.pipeline, "backend", None)
-        depth = len(getattr(backend, "_open", ()))
+        open_entities = getattr(backend, "entity_stack", ())
+        depth = len(open_entities)
         # A dimension's *D block is a block reference in all but name:
         # AutoCAD resolves its ByBlock strokes (ISO-25's default for lines,
         # arrows and text) and its layer-0 content against the DIMENSION
@@ -1202,8 +1204,8 @@ class TolerantFrontend(Frontend):
             note = f"{entity.dxftype()}(#{handle}): {exc}"
             self.skipped.append(note)
             logger.warning("skipped unrenderable entity %s", note)
-            while backend is not None and len(backend._open) > depth:
-                backend.exit_entity(entity)
+            while len(open_entities) > depth:
+                backend.exit_entity(open_entities[-1][0])
         finally:
             if as_block:
                 self.ctx.pop_state()
