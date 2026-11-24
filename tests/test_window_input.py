@@ -18,8 +18,11 @@ from PySide6.QtTest import QTest
 
 
 @pytest.fixture
-def window(qapp):
+def window(qapp, monkeypatch):
     from views.main_window import MainWindow
+
+    # the frame IngeCAD draws, also where Windows runs the suite
+    monkeypatch.setenv("INGECAD_FRAME", "own")
 
     win = MainWindow()
     win.new_document("m")
