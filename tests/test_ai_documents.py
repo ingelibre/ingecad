@@ -312,7 +312,10 @@ def test_a_call_that_got_no_answer_is_not_sent_twice(bridge_env):
 
     def window():
         while True:
-            conn, _ = listener.accept()
+            try:
+                conn, _ = listener.accept()
+            except OSError:                  # closed: the test is over
+                return
             reader = conn.makefile("rb")
             reader.readline()
             conn.sendall(b'{"ok": true, "instance_id": "aaaaaaaa"}\n')

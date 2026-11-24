@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from core.ai.documents import document_id, refuse_if_busy
+from core.ai import documents
 from core.ai.tools import (COLOR, HANDLES, POINT, QUERY_LIMIT, TOOLS,
                            ToolError, _absolute, _bbox, _entities, _execute,
                            _overwrite_question, _pt, _r, _space, _tool, _xy,
@@ -42,7 +42,7 @@ def document_info(host):
     info = get_drawing_info(host)
     geo = georef.read_georef(document.doc)
     info.update(
-        document_id=document_id(host), path=info["file"],
+        document_id=documents.document_id(host), path=info["file"],
         modified=info["unsaved_changes"],
         unit=INGETRAZO_UNITS.get(info["units"]),
         layout=host._active_layout,
@@ -114,7 +114,7 @@ def get_selection(host, limit=100):
         "mode": {"type": "string",
                  "enum": ["replace", "add", "remove", "toggle"]}})
 def select(host, handles=None, clear=False, mode="replace"):
-    refuse_if_busy(host)
+    documents.refuse_if_busy(host)
     tools = host.tools
     if clear:
         tools.clear_selection()
@@ -344,7 +344,7 @@ def create_layout(host, name):
        "Show a sheet, or Model. What is drawn next goes there.",
        {"name": {"type": "string"}}, ["name"], mutates=True)
 def set_current_layout(host, name):
-    refuse_if_busy(host)
+    documents.refuse_if_busy(host)
     name = _layout(host, name)
     host.switch_layout(name)
     if host._active_layout != name:
