@@ -20,3 +20,15 @@ def int_pref(key: str, default: int, low: int, high: int) -> int:
     except Exception:
         return default
     return value if low <= value <= high else default
+
+
+def bool_pref(key: str, default: bool) -> bool:
+    """The stored on/off under ``key`` (an INI file keeps it as text), else
+    ``default`` -- also when QSettings itself is unavailable."""
+    try:
+        from PySide6.QtCore import QSettings
+
+        value = str(QSettings().value(key, default))
+    except Exception:
+        return default
+    return value.lower() not in ("false", "0")

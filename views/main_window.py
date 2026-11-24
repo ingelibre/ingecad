@@ -866,6 +866,25 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         return self._set_int_pref(args, vp_prefs.SETTING_CURSORSIZE, 1, 100,
                                    "CURSORSIZE", vp_prefs.cursorsize())
 
+    def _cmd_ucsicon(self, *args) -> Prompt | None:
+        """UCSICON (p. 1982): show or hide the UCS icon. IngeCAD keeps it
+        per user, as the grid, and has its ON and OFF only."""
+        from views import viewport as vp_prefs
+
+        answer = str(args[0]).strip().upper() if args else ""
+        if not answer:
+            current = "ON" if self.viewport.ucsicon_on else "OFF"
+            return Prompt(
+                tr("Enter an option [ON/OFF] <{current}>:", current=current),
+                lambda value: self._cmd_ucsicon(value)
+                if str(value).strip() else None)
+        if answer not in ("ON", "OFF", "1", "0"):
+            self.command_line.echo(tr("Invalid option keyword."))
+            return self._cmd_ucsicon()
+        QSettings().setValue(vp_prefs.SETTING_UCSICON, answer in ("ON", "1"))
+        self.viewport.refresh_ucs_prefs()
+        return None
+
     def _cmd_pickbox(self, *args) -> Prompt | None:
         """PICKBOX (p. 2452): the object selection target, in pixels."""
         from views import apertures
@@ -4496,6 +4515,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         d.register("PICKSTYLE", self._cmd_pickstyle)
         d.register("VIEWRES", self._cmd_viewres)
         d.register("CURSORSIZE", self._cmd_cursorsize)
+        d.register("UCSICON", self._cmd_ucsicon)
         d.register("PICKBOX", self._cmd_pickbox)
         d.register("DSETTINGS", lambda *a: self._drafting_settings(0))
         d.register("OSNAP", lambda *a: self._osnap_settings())

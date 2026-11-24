@@ -39,7 +39,7 @@ from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import QApplication, QRubberBand
 
 from core.paths import app_root
-from core.prefs import int_pref
+from core.prefs import bool_pref, int_pref
 from render.batches import (THICK_DTYPE, VERTEX_DTYPE, Batch, Scene,
                             construction_extensions)
 from render.view import ViewTransform2D
@@ -79,6 +79,12 @@ CURSORSIZE_DEFAULT = 100
 #: Crosshair colour. Empty means "follow the background", which is what the
 #: canvas did before there was a choice: light over dark, dark over paper.
 SETTING_CROSSHAIR_COLOR = "display/crosshair_color"
+
+
+#: UCSICON: the X/Y arrows. And the axis lines through the origin, which are
+#: drawn with the grid off too. Both per user, like the grid.
+SETTING_UCSICON = "display/ucsicon"
+SETTING_AXES = "display/axes"
 
 
 #: ZOOMFACTOR (p. 2741): how much one wheel notch zooms, 3-100, AutoCAD's
@@ -322,6 +328,7 @@ class Viewport(QOpenGLWidget):
         # the drawing; LWT toggles on-screen lineweight display.
         self.grid_on = False
         self.lwt_on = True
+        self.refresh_ucs_prefs()
         self._grid_buf = None    # (vao, vbo, count, key) — rebuilt on view change
         self._xline_buf = None   # (vao, vbo, count, key, origin) — see _draw_construction
         # Interactive tool hook (ToolController): hover/click/preview/markers.
@@ -1051,9 +1058,7 @@ class Viewport(QOpenGLWidget):
         if self.grid_on:
             self._draw_grid(gl)
 
-        if not on_paper:
-            # World axes are a model-space reference; on a layout tab they
-            # would just streak across the sheet.
+        if self._shows_axes(on_paper):
             # the UCS's axes (#91), as the grid and the icon follow it
             frame = self._ucs()
             if getattr(self, "_axes_angle", 0.0) != frame.angle:
@@ -2118,6 +2123,8 @@ class Viewport(QOpenGLWidget):
         When the origin is outside the view, the icon anchors to the lower-left
         corner (AutoCAD's off-origin behavior).
         """
+        if not self.ucsicon_on:
+            return
         frame = self._ucs()
         ox, oy = self.view.world_to_screen(frame.ox, frame.oy)
         margin = 40
@@ -2206,6 +2213,17 @@ class Viewport(QOpenGLWidget):
             return getter() if getter else "idle"
         except Exception:
             return "idle"
+
+    def refresh_ucs_prefs(self) -> None:
+        """Re-read whether the UCS icon and the axis lines are shown."""
+        self.ucsicon_on = bool_pref(SETTING_UCSICON, True)
+        self.axes_on = bool_pref(SETTING_AXES, True)
+        self.update()
+
+    def _shows_axes(self, on_paper: bool) -> bool:
+        """World axes are a model-space reference; on a layout tab they
+        would just streak across the sheet."""
+        return self.axes_on and not on_paper
 
     def refresh_cursor_prefs(self) -> None:
         """Re-read CURSORSIZE, the crosshair colour and PICKBOX."""

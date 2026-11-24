@@ -48,6 +48,7 @@
   "JOIN":      {"name": "UNIR"},
   "PEDIT":     {"name": "EDITPOL"},
   "UCS":       {"name": "SCP"},
+  "UCSICON":   {"name": "SIMBSCP"},
   "MATCHPROP": {"name": "IGUALARPROP"},
   "CHPROP":    {"name": "CAMBIAPROP"},
   "DRAWORDER": {"name": "ORDENAOBJETOS"},
