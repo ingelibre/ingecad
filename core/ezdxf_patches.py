@@ -30,6 +30,7 @@ def apply() -> None:
     _patch_metric_compatible_fonts()
     _patch_annotative_dimension_scales()
     _patch_lwpolyline_get_points()
+    _patch_polyline_widths_non_uniform()
     _patch_radial_dimension_layout()
     _patch_jogged_radius()
     _patch_linear_dimension_direction()
@@ -1525,6 +1526,115 @@ def _patch_lwpolyline_get_points() -> None:
     get_points.__doc__ = LWPolyline.get_points.__doc__
     get_points._ingecad_patch = True
     LWPolyline.get_points = get_points
+
+
+def _scales_evenly(m) -> bool:
+    """A move, a turn, a mirror or one factor for the three axes: nearly
+    every transform. (Unequal Z factors answer False: ask the plane.)"""
+    a, b, c, _, d, e, f, _, g, h, i, _, *_rest = m
+    xx, yy, zz = a * a + b * b + c * c, d * d + e * e + f * f, g * g + h * h + i * i
+    near = 1e-9 * max(xx, yy, zz)
+    return (abs(xx - yy) <= near and abs(xx - zz) <= near
+            and abs(a * d + b * e + c * f) <= near)
+
+
+def _scaled_segment_widths(points, closed: bool, extrusion, m):
+    """The widths of a polyline's segments after ``m``, or None when ``m``
+    scales its plane uniformly (ezdxf is right then).
+
+    ``points``: ``[(location, start width, end width)]`` in OCS. A segment
+    is a strip; an affine map turns it into another one, whose width is the
+    old one times what the map does to areas over what it does to lengths
+    along the segment.
+    """
+    from ezdxf.math import Matrix44, OCS, Vec3
+
+    ocs = OCS(extrusion)
+    directions = Matrix44(m)
+    ux, uy = (Vec3(v) for v in
+              directions.transform_directions((ocs.ux, ocs.uy)))
+    size = max(ux.magnitude, uy.magnitude)
+    if size < 1e-300 or (
+            math.isclose(ux.magnitude, uy.magnitude, rel_tol=1e-9)
+            and abs(ux.dot(uy)) <= 1e-9 * size * size):
+        return None
+    area = ux.cross(uy).magnitude
+    factor = None
+    widths = []
+    for i, (location, start, end) in enumerate(points):
+        if i + 1 < len(points):
+            following = points[i + 1][0]
+        else:
+            following = points[0][0] if closed else location
+        dx, dy = following.x - location.x, following.y - location.y
+        length = math.hypot(dx, dy)
+        if length > 1e-12:
+            along = (ux * dx + uy * dy).magnitude / length
+            factor = area / along if along > 1e-300 else 0.0
+        # a segment of no length (and the last vertex of an open polyline)
+        # goes on with the width of the one before
+        f = factor if factor is not None else math.sqrt(area)
+        widths.append((abs(start) * f, abs(end) * f))
+    return widths
+
+
+def _patch_polyline_widths_non_uniform() -> None:
+    """A wide polyline in a block scaled in X only kept X's scale in its
+    width.
+
+    ezdxf "assumes a uniform scaling" and multiplies every width by the
+    larger factor: a horizontal strip 1 x 0.5 inserted with X scale 100 was
+    drawn 100 x 50 (#145), where the strip stays 0.5 high. Each segment
+    takes the width of its own direction. Polylines with arcs do not come
+    this way: ezdxf breaks them into lines and elliptic arcs.
+    """
+    from ezdxf.entities.polyline import Polyline
+
+    lw_original = LWPolyline.transform
+    if getattr(lw_original, "_ingecad_patch", False):
+        return
+    pl_original = Polyline.transform
+
+    def lw_transform(self, m):
+        if _scales_evenly(m) or not self.has_width or self.has_arc:
+            return lw_original(self, m)
+        const = self.dxf.get("const_width", 0.0)
+        widths = _scaled_segment_widths(
+            [(_Vec2(p[0], p[1]), const or p[2], const or p[3])
+             for p in self.lwpoints],
+            self.closed, self.dxf.extrusion, m)
+        result = lw_original(self, m)
+        if widths is not None:
+            self.dxf.discard("const_width")      # it would override them
+            self.set_points([(p[0], p[1], start, end, p[4])
+                             for p, (start, end) in zip(self.lwpoints, widths)])
+        return result
+
+    def pl_transform(self, m):
+        if (_scales_evenly(m) or not self.is_2d_polyline
+                or not self.has_width or self.has_arc):
+            return pl_original(self, m)
+        start = self.dxf.get("default_start_width", 0.0)
+        end = self.dxf.get("default_end_width", 0.0)
+        vertices = list(self.vertices)
+        # vertices of a spline's frame lie between no two others
+        shown = [v for v in vertices if not v.dxf.get("flags", 0) & 16]
+        widths = _scaled_segment_widths(
+            [(_Vec2(v.dxf.location), v.dxf.get("start_width", start),
+              v.dxf.get("end_width", end)) for v in shown],
+            self.is_closed, self.dxf.extrusion, m)
+        result = pl_original(self, m)
+        if widths is not None:
+            for vertex, (w0, w1) in zip(shown, widths):
+                vertex.dxf.start_width = w0
+                vertex.dxf.end_width = w1
+        return result
+
+    lw_transform.__doc__ = lw_original.__doc__
+    pl_transform.__doc__ = pl_original.__doc__
+    lw_transform._ingecad_patch = pl_transform._ingecad_patch = True
+    LWPolyline.transform = lw_transform
+    Polyline.transform = pl_transform
 
 
 def _patch_jogged_radius() -> None:
