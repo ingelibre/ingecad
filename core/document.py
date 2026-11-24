@@ -157,10 +157,11 @@ class Document:
                 doc, _auditor = recover.readfile(path)
             except (DXFStructureError, ValueError) as exc:
                 raise DocumentError(f"not a readable DXF file: {exc}") from exc
-        # sheets IngeCAD wrote before 0.6.7 lack AutoCAD's main viewport
-        from core.layouts import repair_missing_main_viewports
+        # sheets a DWG converter or an older IngeCAD left without viewport
+        # numbers, without a main viewport, or with one too many
+        from core.layouts import repair_viewports
 
-        repair_missing_main_viewports(doc)
+        repair_viewports(doc)
         return cls(doc, path)
 
     @property
