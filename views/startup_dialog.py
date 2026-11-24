@@ -34,6 +34,7 @@ from core import gc_guard
 from core import recent as recent_mod
 from core import templates as templates_mod
 from core.i18n import tr
+from views import theme
 from core.version import __version__
 from views import file_dialogs
 
@@ -121,7 +122,7 @@ class StartupDialog(QDialog):
         heading = QLabel(f"IngeCAD {__version__}")
         heading.setStyleSheet("font-size: 20px; font-weight: 600;")
         subtitle = QLabel(tr("Start a drawing, or pick up where you left off."))
-        subtitle.setStyleSheet("color: #9aa0a6;")
+        theme.style(subtitle, "color: @note;")
 
         # -- templates --------------------------------------------------------
         self.templates = QListWidget()
@@ -328,7 +329,7 @@ class StartupDialog(QDialog):
 
 def _section(text: str) -> QLabel:
     label = QLabel(text)
-    label.setStyleSheet("font-weight: 600; color: #cfd3d7;")
+    theme.style(label, "font-weight: 600; color: @heading;")
     return label
 
 
@@ -337,9 +338,9 @@ def _placeholder_icon() -> QIcon:
     from PySide6.QtGui import QColor, QPainter, QPen
 
     pixmap = QPixmap(THUMB_VIEW)
-    pixmap.fill(QColor(30, 33, 38))
+    pixmap.fill(theme.color("thumb"))
     painter = QPainter(pixmap)
-    painter.setPen(QPen(QColor(70, 74, 80), 1))
+    painter.setPen(QPen(theme.color("thumb_line"), 1))
     painter.drawRect(8, 8, THUMB_VIEW.width() - 17, THUMB_VIEW.height() - 17)
     painter.end()
     return QIcon(pixmap)

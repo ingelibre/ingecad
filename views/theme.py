@@ -1,0 +1,412 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Marco Sumari Tellez and IngeCAD contributors.
+"""The interface theme: the one place a chrome colour is written (#48, #49).
+
+Options > Display chooses Dark (the default), Light or the system's. Every
+widget, style sheet and painted icon asks here:
+
+* ``color("note")`` -- a ``QColor`` of the theme in use.
+* ``style(widget, "QLabel { color: @note; }")`` -- a style sheet written with
+  ``@token`` names. The template stays on the widget, so a change of theme
+  styles it again.
+* ``themed_icon(key, painter)`` / ``file_icon(path)`` -- icons that a change
+  of theme paints again, wherever an action, a button, a combo or a table
+  header shows them.
+* a widget with a ``theme_changed()`` method has it called after a change,
+  for whatever it painted itself (item colours, HTML, pixmaps).
+
+The drawing is not chrome: the canvas, its cursor, its previews and the
+text box of the in-place editor follow the drawing's background, which is
+its own setting (Options > Display > Colors), and no theme touches them.
+"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Callable
+
+from PySide6.QtCore import QObject, QSettings, Qt
+from PySide6.QtGui import QAction, QColor, QIcon, QImage, QPalette, QPixmap
+
+SETTING = "display/theme"
+DARK, LIGHT, SYSTEM = "dark", "light", "system"
+CHOICES = (DARK, LIGHT, SYSTEM)
+
+#: token: (dark, light). A dark value is what the interface always had.
+_TOKENS: dict[str, tuple[str, str]] = {
+    # -- surfaces
+    "panel": ("#26262a", "#f2f3f5"),          # a sidebar panel
+    "well": ("#1e1e22", "#ffffff"),           # lists, inputs, the command line
+    "well_alt": ("#232327", "#f5f7f9"),       # every other row of a list
+    "header": ("#2d2d31", "#e4e7ea"),         # a table's header
+    "strip": ("#1e1e22", "#dfe2e6"),          # behind the drawing tabs
+    "selected": ("#35424f", "#cfe0f1"),       # a chosen item, a pressed toggle
+    "text_selected": ("#ffffff", "#12263a"),  # on "selected"
+    "hover": ("#3a3940", "#d5d9de"),
+    "border": ("#3a3940", "#c3c7cd"),
+    "row_line": ("#2f2f34", "#e4e6e9"),
+    "frame": ("#444444", "#b4b9c0"),          # around a preview
+    # -- text
+    "text_well": ("#d8d8d8", "#1f2124"),
+    "text_list": ("#d0d0d0", "#1f2124"),
+    "text_side": ("#c8c8c8", "#2b2d31"),      # a panel's buttons and labels
+    "text_input": ("#e0e0e0", "#1f2124"),
+    "text_section": ("#c0c0c0", "#2b2d31"),
+    "text_label": ("#a0a0a4", "#555b63"),     # a property's name
+    "text_readonly": ("#808080", "#666c74"),
+    "side_label": ("#b0b0b0", "#3f444b"),
+    "note": ("#9aa0a6", "#5a6169"),           # the hint under a control
+    "aside": ("#8a8f98", "#5a6169"),
+    "heading": ("#cfd3d7", "#2b2d31"),
+    "error": ("#ff0000", "#b3261e"),
+    "ai_error": ("#d9534f", "#b3261e"),
+    "card_note": ("palette(mid)", "#5a6169"),
+    # -- title bar
+    "title_bg": ("#201f24", "#dfe2e6"),
+    "title_text": ("#c8c8c8", "#2b2d31"),
+    "title_hover": ("#3a3940", "#cbd0d6"),
+    "title_close": ("#b0343c", "#b0343c"),
+    "title_close_text": ("#ffffff", "#ffffff"),
+    # -- drawing and layout tabs
+    "tab_bg": ("#2a2a2e", "#e9ebee"),
+    "tab_border": ("#3a3a42", "#c3c7cd"),
+    "tab_text": ("#9a9a9a", "#555b63"),
+    "tab_hover": ("#d0d0d0", "#1f2124"),
+    "tab_on": ("#f0f0f0", "#14161a"),
+    # -- status bar
+    "toggle_off": ("#6a6a6a", "#70767e"),
+    "toggle_on": ("#e8e8e8", "#12263a"),
+    "toggle_hover": ("#4a4a52", "#b4b9c0"),
+    "toggle_border": ("#4a5a6a", "#7fa3c7"),
+    "menu_button": ("#2f3a45", "#dbe6f1"),
+    "menu_button_hover": ("#3d5063", "#c5d8ea"),
+    "menu_button_pressed": ("#4a6480", "#aac6e1"),
+    "menu_button_border": ("#6a8aa8", "#4d7ba8"),
+    "handle_hover": ("#8fb8d8", "#a9cbe8"),
+    # -- the opening window
+    "loading_bg": ("#2b2b2b", "#f7f8f9"),
+    "loading_border": ("#5a5a5a", "#b4b9c0"),
+    "loading_text": ("#e8e8e8", "#1f2124"),
+    "loading_note": ("#a8a8a8", "#5a6169"),
+    # -- thumbnails
+    "thumb": ("#1e2126", "#e9ebee"),
+    "thumb_line": ("#464a50", "#c3c7cd"),
+    # -- the in-place text editor's toolbar and ruler
+    "edit_button": ("#35424f", "#eef1f4"),
+    "edit_button_hover": ("#3d4c5b", "#dbe6f1"),
+    "edit_button_on": ("#4a6e94", "#b5d0ea"),
+    "edit_field": ("#2a2e33", "#ffffff"),
+    "edit_text": ("#e8e8e8", "#1f2124"),
+    "edit_border": ("#4a5a6a", "#a9b2bc"),
+    "ruler_tick": ("#6e747c", "#8a9098"),
+    "ruler_stop": ("#e8c860", "#946a00"),
+    "ruler_slider": ("#8fb8d8", "#2a74b0"),
+    "ruler_arrow": ("#f0f4f6", "#2f343a"),
+    "ruler_tab": ("#b0b6bc", "#4d545c"),
+    # -- samples of a line in a list
+    "sample": ("#dcdcdc", "#2b2d31"),
+    "sample_table": ("#ebebeb", "#2b2d31"),
+    # -- icons: the primary geometry, the second object, and the few others
+    "icon": ("#f0f4f6", "#2f343a"),
+    "icon_accent": ("#8fb8d8", "#2a74b0"),
+    "icon_rubber": ("#e3c26e", "#d9a92f"),
+    "icon_rubber_tip": ("#d86b62", "#c0483e"),
+    "icon_lamp": ("#f2c94c", "#a87500"),
+    "icon_dim": ("#6b6b72", "#858a92"),
+    "icon_dim_fill": ("#3a3a40", "#dcdfe3"),
+    "icon_ice": ("#8fc8f0", "#1f7bbd"),
+    "icon_no": ("#d86b62", "#c0392b"),
+    "icon_tick": ("#ffffff", "#1f2124"),
+    "icon_snap": ("#ffdc00", "#946a00"),      # an object snap's marker in a list
+}
+
+#: QPalette roles every widget without a style sheet draws with. Roles left
+#: out of the dark column are the style's own, as they always were.
+_ROLES: dict[str, tuple[str, str]] = {
+    "Window": ("#2d2d30", "#f2f3f5"),
+    "WindowText": ("#e0e0e0", "#1f2124"),
+    "Base": ("#252528", "#ffffff"),
+    "AlternateBase": ("#2d2d30", "#f2f3f5"),
+    "Text": ("#e0e0e0", "#1f2124"),
+    "PlaceholderText": ("#808080", "#70767e"),
+    "Button": ("#2d2d30", "#eceef1"),
+    "ButtonText": ("#e0e0e0", "#1f2124"),
+    "BrightText": ("#ff6060", "#b3261e"),
+    "ToolTipBase": ("#3a3a3d", "#ffffff"),
+    "ToolTipText": ("#e0e0e0", "#1f2124"),
+    "Highlight": ("#2a5d8f", "#2a5d8f"),
+    "HighlightedText": ("#ffffff", "#ffffff"),
+    "Link": ("#4aa3e0", "#0b62a8"),
+    "Light": ("", "#ffffff"),
+    "Midlight": ("", "#d5d9de"),
+    "Mid": ("", "#b8bdc4"),
+    "Dark": ("", "#9aa0a8"),
+    "Shadow": ("", "#6c7178"),
+}
+_DISABLED = ("#808080", "#8a8f96")
+_DISABLED_ROLES = ("WindowText", "Text", "ButtonText", "HighlightedText")
+
+_mode = DARK
+_choice = DARK
+
+
+# -- what is in use -----------------------------------------------------------
+
+def mode() -> str:
+    """The theme in use: ``"dark"`` or ``"light"``."""
+    return _mode
+
+
+def is_dark() -> bool:
+    return _mode == DARK
+
+
+def choice() -> str:
+    """What the user chose: ``"dark"``, ``"light"`` or ``"system"``."""
+    chosen = str(QSettings().value(SETTING, DARK)).lower()
+    return chosen if chosen in CHOICES else DARK
+
+
+def value(token: str, theme: str | None = None) -> str:
+    """A token as written above, for a style sheet or HTML."""
+    return _TOKENS[token][0 if (theme or _mode) == DARK else 1]
+
+
+def color(token: str, theme: str | None = None) -> QColor:
+    return QColor(value(token, theme))
+
+
+def contrast(a: QColor, b: QColor) -> float:
+    """The WCAG contrast ratio of two opaque colours, 1 to 21."""
+    la, lb = sorted((_luminance(a), _luminance(b)))
+    return (lb + 0.05) / (la + 0.05)
+
+
+def _luminance(c: QColor) -> float:
+    def linear(v: float) -> float:
+        return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+
+    return (0.2126 * linear(c.redF()) + 0.7152 * linear(c.greenF())
+            + 0.0722 * linear(c.blueF()))
+
+
+# -- style sheets -------------------------------------------------------------
+
+_TOKEN_RE = re.compile(r"@([a-z_]+)")
+_TEMPLATE = "ingecad_theme_qss"
+
+
+def qss(template: str) -> str:
+    """``template`` with every ``@token`` replaced. An unknown token is a
+    KeyError: Qt would drop the whole rule in silence."""
+    return _TOKEN_RE.sub(lambda m: value(m.group(1)), template)
+
+
+def style(widget, template: str) -> None:
+    """Style ``widget`` now and after every change of theme."""
+    widget.setProperty(_TEMPLATE, template)
+    widget.setStyleSheet(qss(template))
+
+
+# -- icons --------------------------------------------------------------------
+
+#: cacheKey of an icon handed out -> how to make it again. An icon keeps its
+#: key through every copy Qt makes of it, so the action, button or combo that
+#: shows one can be found without each of them being registered.
+_issued: dict[int, Callable[[], QIcon]] = {}
+_icons: dict[tuple, QIcon] = {}
+
+
+def _issue(icon: QIcon, again: Callable[[], QIcon]) -> QIcon:
+    if not icon.isNull():
+        _issued[icon.cacheKey()] = again
+    return icon
+
+
+def themed_icon(key: tuple, painter: Callable[[], QPixmap | QIcon]) -> QIcon:
+    """The icon ``painter`` draws in the colours of the theme in use. One
+    icon per ``key`` and theme; a change of theme paints it again."""
+    cached = _icons.get((key, _mode))
+    if cached is None:
+        cached = _icons[(key, _mode)] = _issue(
+            QIcon(painter()), lambda: themed_icon(key, painter))
+    return cached
+
+
+def file_icon(path) -> QIcon:
+    """A plugin's own icon, readable on the theme in use (docs/plugins.md).
+
+    Drawn for dark, which is what plugins have always been drawn for. On the
+    light theme a sibling ``<name>-light.<ext>`` is taken if there is one;
+    otherwise an icon that would be lost on the light toolbar has its pale
+    pixels darkened, hue kept. Any other icon is left as its author drew it.
+    """
+    path = Path(path)
+
+    def again() -> QIcon:
+        return file_icon(path)
+
+    if _mode == DARK:
+        return _issue(QIcon(str(path)), again)
+    sibling = path.with_name(f"{path.stem}-light{path.suffix}")
+    if sibling.is_file():
+        return _issue(QIcon(str(sibling)), again)
+    icon = QIcon(str(path))
+    adapted = QIcon()
+    for side in (24, 48):
+        pixmap = icon.pixmap(side, side)
+        if pixmap.isNull():
+            return _issue(icon, again)
+        image = darkened_if_lost(pixmap.toImage())
+        if image is None:
+            return _issue(icon, again)
+        adapted.addPixmap(QPixmap.fromImage(image))
+    return _issue(adapted, again)
+
+
+def darkened_if_lost(image: QImage) -> QImage | None:
+    """``image`` with its pale pixels darkened when most of what it draws
+    has no contrast with the light toolbar; None when it reads as it is."""
+    paper = QColor(_ROLES["Window"][1])
+    image = image.convertToFormat(QImage.Format_ARGB32)
+    pale: list[tuple[int, int, QColor]] = []
+    ink = lost = 0.0
+    for y in range(image.height()):
+        for x in range(image.width()):
+            c = image.pixelColor(x, y)
+            alpha = c.alphaF()
+            if alpha <= 0.05:
+                continue
+            ink += alpha
+            if contrast(QColor(c.red(), c.green(), c.blue()), paper) < 2.5:
+                lost += alpha
+                pale.append((x, y, c))
+    if ink <= 0.0 or lost < ink * 0.5:
+        return None
+    for x, y, c in pale:
+        h, s, light, a = c.getHslF()
+        image.setPixelColor(x, y, QColor.fromHslF(
+            max(h, 0.0), s, min(1.0 - light, 0.35), a))
+    return image
+
+
+def _icon_again(icon: QIcon) -> QIcon | None:
+    again = _issued.get(icon.cacheKey()) if not icon.isNull() else None
+    return again() if again is not None else None
+
+
+# -- applying -----------------------------------------------------------------
+
+def palette(theme: str) -> QPalette:
+    """The application palette of a theme."""
+    column = 0 if theme == DARK else 1
+    result = QPalette()
+    for role, values in _ROLES.items():
+        if values[column]:
+            result.setColor(getattr(QPalette, role), QColor(values[column]))
+    for role in _DISABLED_ROLES:
+        result.setColor(QPalette.Disabled, getattr(QPalette, role),
+                        QColor(_DISABLED[column]))
+    return result
+
+
+class _SystemWatch(QObject):
+    """Hears the desktop switch between dark and light."""
+
+    def changed(self, _scheme) -> None:
+        if _choice == SYSTEM and _resolve(SYSTEM) != _mode:
+            _show(SYSTEM)
+
+
+_watch: _SystemWatch | None = None
+
+
+def apply(app) -> None:
+    """Dress the application as the setting says; called once at start."""
+    global _watch
+    app.setStyle("Fusion")
+    if _watch is None:
+        _watch = _SystemWatch(app)
+        app.styleHints().colorSchemeChanged.connect(_watch.changed)
+    _show(choice())
+
+
+def choose(new: str) -> None:
+    """The user's choice: remembered, and applied to what is on screen."""
+    if new not in CHOICES:
+        new = DARK
+    QSettings().setValue(SETTING, new)
+    _show(new)
+
+
+def _resolve(new: str) -> str:
+    from PySide6.QtGui import QGuiApplication
+
+    if new != SYSTEM:
+        return new
+    scheme = QGuiApplication.styleHints().colorScheme()
+    return LIGHT if scheme == Qt.ColorScheme.Light else DARK
+
+
+def _show(new: str) -> None:
+    """Draw everything in ``new``. ``setColorScheme`` drives the pieces the
+    platform draws (file dialogs, native menus); the palette covers every
+    widget, so the look does not depend on the desktop's theme."""
+    global _mode, _choice
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance()
+    if app is None:
+        return
+    _choice = new
+    app.styleHints().setColorScheme({
+        DARK: Qt.ColorScheme.Dark, LIGHT: Qt.ColorScheme.Light,
+        SYSTEM: Qt.ColorScheme.Unknown}[new])        # Unknown: the desktop's
+    _mode = _resolve(new)
+    app.setPalette(palette(_mode))
+    _redress(app)
+
+
+def _redress(app) -> None:
+    """Every widget alive, in the theme now in use."""
+    import shiboken6
+    from PySide6.QtWidgets import QAbstractButton, QComboBox, QTableWidget
+
+    actions: dict[int, QAction] = {}
+    hooks = []
+    for widget in app.allWidgets():
+        if not shiboken6.isValid(widget):
+            continue
+        template = widget.property(_TEMPLATE)
+        if template:
+            widget.setStyleSheet(qss(template))
+        elif widget.styleSheet():
+            # a sheet with no colours of ours still holds the palette it
+            # was polished with: polish it again
+            widget.setStyleSheet(widget.styleSheet())
+        for action in widget.actions():
+            actions[id(action)] = action
+        if isinstance(widget, QAbstractButton):
+            icon = _icon_again(widget.icon())
+            if icon is not None:
+                widget.setIcon(icon)
+        elif isinstance(widget, QComboBox):
+            for i in range(widget.count()):
+                icon = _icon_again(widget.itemIcon(i))
+                if icon is not None:
+                    widget.setItemIcon(i, icon)
+        elif isinstance(widget, QTableWidget):
+            for i in range(widget.columnCount()):
+                item = widget.horizontalHeaderItem(i)
+                icon = _icon_again(item.icon()) if item is not None else None
+                if icon is not None:
+                    item.setIcon(icon)
+        if callable(getattr(type(widget), "theme_changed", None)):
+            hooks.append(widget)
+    for action in actions.values():
+        icon = _icon_again(action.icon())
+        if icon is not None:
+            action.setIcon(icon)
+    for widget in hooks:
+        if shiboken6.isValid(widget):
+            widget.theme_changed()

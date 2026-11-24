@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
 
 from core import linetypes as lt_ops
 from core.i18n import tr, tr_context
+from views import theme
 
 SAMPLE_W = 150
 SAMPLE_H = 16
@@ -59,7 +60,7 @@ def pattern_pixmap(pattern, width: int = SAMPLE_W, height: int = SAMPLE_H,
     Appearance column exists to show. A pattern too long for one period at
     that scale (the ISO ones run to 30 units) is shrunk to fit one.
     """
-    pen_color = color or QColor(235, 235, 235)
+    pen_color = color or theme.color("sample_table")
     pixmap = QPixmap(width, height)
     pixmap.fill(Qt.transparent)
     painter = QPainter(pixmap)

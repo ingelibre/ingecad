@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
 
 from core import styles as style_ops
 from core.i18n import tr
+from views import theme
 from views import style_previews as prev
 
 COMMON_FONTS = ["txt.shx", "simplex.shx", "romans.shx", "isocp.shx",
@@ -50,15 +51,16 @@ _TEXT, _DIM, _HATCH, _BLOCK = "TEXT", "DIM", "HATCH", "BLOCK"
 _THUMBS_PER_TICK = 6
 
 _STYLE = """
-StylesPanel { background: #26262a; }
-StylesPanel QListWidget { background: #1e1e22; color: #d0d0d0; border: 0;
+StylesPanel { background: @panel; }
+StylesPanel QListWidget { background: @well; color: @text_list; border: 0;
     font-size: 11px; }
 StylesPanel QListWidget::item { padding: 2px; }
-StylesPanel QListWidget::item:selected { background: #35424f; }
-StylesPanel QToolButton { border: none; color: #c8c8c8; padding: 3px 6px;
+StylesPanel QListWidget::item:selected { background: @selected;
+    color: @text_selected; }
+StylesPanel QToolButton { border: none; color: @text_side; padding: 3px 6px;
     font-size: 12px; }
 StylesPanel QToolButton:hover, StylesPanel QToolButton:checked {
-    background: #35424f; border-radius: 3px; }
+    background: @selected; border-radius: 3px; }
 """
 
 
@@ -158,7 +160,7 @@ class StylesPanel(QWidget):
         super().__init__(window)
         self.window = window
         self.setObjectName("StylesPanel")
-        self.setStyleSheet(_STYLE)
+        theme.style(self, _STYLE)
         self._loading = False
         self._cat = _TEXT
 

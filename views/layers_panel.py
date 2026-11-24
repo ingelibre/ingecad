@@ -38,6 +38,7 @@ from core import layers as layer_ops
 from core.i18n import tr, tr_context
 from views.color_dialog import (BYBLOCK, BYLAYER, STANDARD_ACIS, aci_label,
                                 aci_qcolor, swatch_icon)
+from views import theme
 from views.icons import layer_state_icon
 
 
@@ -57,37 +58,38 @@ _LINETYPE_DASHES = (
 
 def linetype_icon(name: str, document=None, width: int = 58, height: int = 12):
     """A short sample of the linetype, as the AutoCAD combo shows."""
+    upper = (name or "").upper()
+    dashes = next((tuple(d) for prefix, d in _LINETYPE_DASHES
+                   if upper.startswith(prefix)), ())
+    return theme.themed_icon(
+        ("linetype", dashes, width, height),
+        lambda: _line_sample(width, height, 1.3, dashes))
+
+
+def _line_sample(width: int, height: int, thickness: float, dashes=()):
+    """A line across a small tile, in the theme's ink."""
     from PySide6.QtGui import QPainter, QPen
 
     pm = QPixmap(width, height)
     pm.fill(Qt.transparent)
     p = QPainter(pm)
-    pen = QPen(QColor(220, 220, 220), 1.3)
-    upper = (name or "").upper()
-    for prefix, dashes in _LINETYPE_DASHES:
-        if upper.startswith(prefix):
-            pen.setDashPattern([d for d in dashes])
-            break
+    pen = QPen(theme.color("sample"), thickness)
+    if dashes:
+        pen.setDashPattern(list(dashes))
     p.setPen(pen)
     p.drawLine(2, height // 2, width - 2, height // 2)
     p.end()
-    return QIcon(pm)
+    return pm
 
 
 def lineweight_icon(value: int, width: int = 34, height: int = 12):
     """A line drawn at the weight it names (ByLayer/ByBlock stay hairlines)."""
-    from PySide6.QtGui import QPainter, QPen
-
-    pm = QPixmap(width, height)
-    pm.fill(Qt.transparent)
-    p = QPainter(pm)
     # 0.00 mm is a hairline; 2.11 mm is the thickest AutoCAD offers. Five
     # pixels of range is enough to tell them apart in a combo.
     thickness = 1.0 if value < 0 else 1.0 + min(value, 211) / 211.0 * 4.0
-    p.setPen(QPen(QColor(220, 220, 220), thickness))
-    p.drawLine(2, height // 2, width - 2, height // 2)
-    p.end()
-    return QIcon(pm)
+    return theme.themed_icon(
+        ("lineweight", thickness, width, height),
+        lambda: _line_sample(width, height, thickness))
 
 
 _PICK_COLOR = -999
@@ -143,16 +145,16 @@ _ALL_LAYERS = -1
 _USED_LAYERS = -2
 
 _PANEL_STYLE = """
-LayersPanel { background: #26262a; }
-LayersPanel QTableWidget { font-size: 11px; background: #1e1e22;
-    alternate-background-color: #232327; }
-LayersPanel QHeaderView::section { background: #2d2d31; padding: 1px;
+LayersPanel { background: @panel; }
+LayersPanel QTableWidget { font-size: 11px; background: @well;
+    alternate-background-color: @well_alt; }
+LayersPanel QHeaderView::section { background: @header; padding: 1px;
     border: none; font-size: 11px; }
-LayersPanel QToolButton { border: none; color: #c8c8c8; padding: 2px 5px;
+LayersPanel QToolButton { border: none; color: @text_side; padding: 2px 5px;
     font-size: 11px; }
-LayersPanel QToolButton:hover { background: #3a3940; }
-LayersPanel #sideLabel { color: #b0b0b0; font-weight: bold; }
-LayersPanel QTreeWidget { font-size: 11px; background: #1e1e22; }
+LayersPanel QToolButton:hover { background: @hover; }
+LayersPanel #sideLabel { color: @side_label; font-weight: bold; }
+LayersPanel QTreeWidget { font-size: 11px; background: @well; }
 """
 
 
@@ -203,7 +205,7 @@ class LayersPanel(QWidget):
         super().__init__(window)
         self.window = window
         self.setObjectName("LayersPanel")
-        self.setStyleSheet(_PANEL_STYLE)
+        theme.style(self, _PANEL_STYLE)
 
         # Columns mirror the Layer Properties Manager (v0.2 subset): Status,
         # Name, On, Freeze, Lock, Color, Linetype, Lineweight, Plot,
@@ -288,9 +290,10 @@ class LayersPanel(QWidget):
         self.search = QLineEdit(self)
         self.search.setPlaceholderText(tr("Search for layer"))
         self.search.setClearButtonEnabled(True)
-        self.search.setStyleSheet(
-            "QLineEdit { background: #1e1e22; border: 1px solid #3a3940;"
-            " color: #d0d0d0; font-size: 11px; padding: 1px 4px; }")
+        theme.style(
+            self.search,
+            "QLineEdit { background: @well; border: 1px solid @border;"
+            " color: @text_list; font-size: 11px; padding: 1px 4px; }")
         self.search.textChanged.connect(lambda *_: self.refresh())
         buttons.addWidget(self.search, 1)
 
@@ -696,6 +699,13 @@ class LayersPanel(QWidget):
         swatch.setTextAlignment(Qt.AlignCenter)
         pm = QPixmap(12, 12)
         pm.fill(aci_qcolor(info.color))
+        if not theme.is_dark():             # a white chip on a white list
+            from PySide6.QtGui import QPainter
+
+            p = QPainter(pm)
+            p.setPen(theme.color("frame"))
+            p.drawRect(0, 0, 11, 11)
+            p.end()
         swatch.setIcon(QIcon(pm))
         swatch.setToolTip(tr("ACI color {n}", n=info.color))
         swatch.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)

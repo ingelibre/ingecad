@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.i18n import tr
+from views import theme
 
 SETTING_ON = "ai/assistant"
 SETTING_MCP = "ai/mcp"
@@ -190,6 +191,14 @@ class AssistantPanel(QWidget):
         body = escape(text).replace("\n", "<br>")
         self.log.append(f"<p{style}><b>{escape(who)}</b> {body}</p>")
 
+    def theme_changed(self) -> None:
+        """The colours already in the conversation follow the theme."""
+        other = theme.LIGHT if theme.is_dark() else theme.DARK
+        html = self.log.toHtml()
+        for token in ("ai_error", "aside"):
+            html = html.replace(theme.value(token, other), theme.value(token))
+        self.log.setHtml(html)
+
     def _set_busy(self, busy: bool) -> None:
         self.send_button.setEnabled(not busy)
         self.input.setEnabled(not busy)
@@ -219,7 +228,7 @@ class AssistantPanel(QWidget):
         if provider.needs_key and not key:
             self._say(tr("Assistant:"), tr(
                 "There is no API key for {provider}. Set it in Options > "
-                "AI Assistant.", provider=provider.label), "#d9534f")
+                "AI Assistant.", provider=provider.label), theme.value("ai_error"))
             return False
         privacy = SETTING_PRIVACY_OK.format(id=provider.id)
         if not provider.local and not _flag(privacy):
@@ -253,7 +262,8 @@ class AssistantPanel(QWidget):
         if self.window.document is None:
             worker.answer({"error": "no drawing is open"})
             return
-        self.log.append(f'<p style="color:#8a8f98">· {name}</p>')
+        self.log.append(
+            f'<p style="color:{theme.value("aside")}">· {name}</p>')
         worker.answer(ai.call(self.window, name, dict(args or {}),
                               confirm=self.confirm))
 
@@ -273,11 +283,11 @@ class AssistantPanel(QWidget):
                 "steps": tr("(Stopped after too many steps.)"),
                 "stopped": tr("(Stopped.)")}.get(reason)
         if note:
-            self._say("", note, "#8a8f98")
+            self._say("", note, theme.value("aside"))
 
     def _on_failed(self, message: str) -> None:
         self._finish()
-        self._say(tr("Assistant:"), message, "#d9534f")
+        self._say(tr("Assistant:"), message, theme.value("ai_error"))
 
     def stop(self) -> None:
         if self._worker is not None:

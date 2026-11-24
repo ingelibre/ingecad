@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.i18n import tr
+from views import theme
 from core.similar import DEFAULT_KEYS, PROPERTIES
 
 SETTING_KEYS = "select/similar_keys"
@@ -49,7 +50,7 @@ class SelectSimilarSettingsDialog(QDialog):
         hint = QLabel(tr("Name applies to blocks; Object style is the text or "
                          "dimension style that draws the object."), self)
         hint.setWordWrap(True)
-        hint.setStyleSheet("color: #9aa0a6;")
+        theme.style(hint, "color: @note;")
         layout.addWidget(hint)
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel,
                                    self)

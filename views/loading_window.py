@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (QHBoxLayout, QLabel, QProgressBar, QPushButton,
                                QVBoxLayout, QWidget)
 
 from core.i18n import tr
+from views import theme
 
 
 class LoadingWindow(QWidget):
@@ -30,10 +31,11 @@ class LoadingWindow(QWidget):
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
         self.setFocusPolicy(Qt.NoFocus)
         self.setObjectName("loadingWindow")
-        self.setStyleSheet(
-            "#loadingWindow { background: #2b2b2b; border: 1px solid #5a5a5a; }"
-            "QLabel { color: #e8e8e8; } QLabel#title { font-weight: bold; }"
-            "QLabel#elapsed { color: #a8a8a8; }")
+        theme.style(
+            self,
+            "#loadingWindow { background: @loading_bg; border: 1px solid @loading_border; }"
+            "QLabel { color: @loading_text; } QLabel#title { font-weight: bold; }"
+            "QLabel#elapsed { color: @loading_note; }")
         self._title = QLabel(self)
         self._title.setObjectName("title")
         self._phase = QLabel(self)

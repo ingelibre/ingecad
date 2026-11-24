@@ -20,12 +20,13 @@ from PySide6.QtWidgets import (
 )
 
 from core.i18n import tr
+from views import theme
 
 _STYLE = """
 CommandLine QPlainTextEdit, CommandLine QLineEdit {
-    background: #1e1e22;
-    color: #d8d8d8;
-    border: 1px solid #3a3940;
+    background: @well;
+    color: @text_well;
+    border: 1px solid @border;
     font-family: monospace;
 }
 CommandLine QLineEdit {
@@ -157,7 +158,7 @@ class CommandLine(QWidget):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setObjectName("CommandLine")
-        self.setStyleSheet(_STYLE)
+        theme.style(self, _STYLE)
 
         self.history = QPlainTextEdit(self)
         self.history.setReadOnly(True)

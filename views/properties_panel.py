@@ -29,18 +29,19 @@ from PySide6.QtWidgets import (
 from core import actions, layers as layer_ops, pickfilter, text_justify
 from core.i18n import tr
 from core.plugins import Row   # one property line; public, plugins add rows
+from views import theme
 
 BYLAYER_LW = -1          # AutoCAD's ByLayer lineweight sentinel
 
 _STYLE = """
-PropertiesPanel { background: #26262a; }
-PropertiesPanel QComboBox#filter { background: #1e1e22; color: #d8d8d8;
-    border: 1px solid #3a3940; padding: 2px 4px; font-size: 11px; }
-QTreeWidget { background: #26262a; color: #c8c8c8; border: 0;
+PropertiesPanel { background: @panel; }
+PropertiesPanel QComboBox#filter { background: @well; color: @text_well;
+    border: 1px solid @border; padding: 2px 4px; font-size: 11px; }
+QTreeWidget { background: @panel; color: @text_side; border: 0;
     font-size: 11px; outline: 0; }
-QTreeWidget::item { border-bottom: 1px solid #2f2f34; min-height: 19px; }
-QTreeWidget QComboBox, QTreeWidget QLineEdit { background: #1e1e22;
-    color: #e0e0e0; border: 1px solid #3a3940; padding: 0 3px;
+QTreeWidget::item { border-bottom: 1px solid @row_line; min-height: 19px; }
+QTreeWidget QComboBox, QTreeWidget QLineEdit { background: @well;
+    color: @text_input; border: 1px solid @border; padding: 0 3px;
     font-size: 11px; combobox-popup: 0; }
 """
 
@@ -60,7 +61,7 @@ class PropertiesPanel(QWidget):
         super().__init__(window)
         self.window = window
         self.setObjectName("PropertiesPanel")
-        self.setStyleSheet(_STYLE)
+        theme.style(self, _STYLE)
         self._loading = False
         self._all: list = []
         self._filter: str | None = None   # None = all types
@@ -184,7 +185,7 @@ class PropertiesPanel(QWidget):
         f = head.font(0)
         f.setBold(True)
         head.setFont(0, f)
-        head.setForeground(0, Qt.GlobalColor.lightGray)
+        head.setForeground(0, theme.color("text_section"))
         head.setBackground(0, self.palette().color(self.backgroundRole()).darker(112))
         for row in rows:
             self._add_row(head, row, entities)
@@ -192,11 +193,11 @@ class PropertiesPanel(QWidget):
     def _add_row(self, parent, row: Row, entities: list) -> None:
         item = QTreeWidgetItem(parent, [row.label, ""])
         item.setToolTip(0, row.label)          # whole, if the column cuts it
-        item.setForeground(0, Qt.GlobalColor.gray)
+        item.setForeground(0, theme.color("text_label"))
         value = self._common(entities, row.get)
         if row.kind == "ro":
             item.setText(1, "" if value is _VARIES else _fmt(value))
-            item.setForeground(1, Qt.GlobalColor.darkGray)
+            item.setForeground(1, theme.color("text_readonly"))
             return
         if row.kind == "combo":
             w = QComboBox()

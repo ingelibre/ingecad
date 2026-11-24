@@ -43,6 +43,7 @@ from PySide6.QtWidgets import (
 
 from core.i18n import tr
 from core.prefs import bool_pref as _bool_setting
+from views import theme
 from render import backend
 from views import apertures, file_dialogs, icons
 from views import viewport as viewport_prefs
@@ -265,6 +266,15 @@ class OptionsDialog(QDialog):
         index = self.language.findData(i18n.current_language())
         self.language.setCurrentIndex(index if index >= 0 else 0)
         form.addRow(tr("Language:"), self.language)
+        self.theme = QComboBox(page)
+        self.theme.addItem(tr("Dark"), theme.DARK)
+        self.theme.addItem(tr("Light"), theme.LIGHT)
+        self.theme.addItem(tr("Follow the system"), theme.SYSTEM)
+        self.theme.setCurrentIndex(self.theme.findData(theme.choice()))
+        self.theme.setToolTip(
+            tr("The colors of menus, toolbars, panels and dialogs. The "
+               "drawing area keeps its own background: Colors..."))
+        form.addRow(tr("Interface theme:"), self.theme)
         outer.addLayout(form)
 
         box = QGroupBox(tr("Window Elements"), page)
@@ -494,7 +504,7 @@ class OptionsDialog(QDialog):
                "this. Drawing thousands of them costs a frame; 0 always "
                "shows them."), box)
         note.setWordWrap(True)
-        note.setStyleSheet("color: #9aa0a6;")
+        theme.style(note, "color: @note;")
         form.addRow(note)
         outer.addWidget(box)
         outer.addStretch(1)
@@ -514,6 +524,8 @@ class OptionsDialog(QDialog):
             settings.setValue(SETTING_TEMPLATE, self.template.currentData())
         settings.setValue(SETTING_SAVE_FORMAT, self.save_format.currentData())
         settings.setValue(SETTING_SHOW, self.show_startup.isChecked())
+        if self.theme.currentData() != theme.choice():
+            theme.choose(self.theme.currentData())
 
         viewport = self.window.viewport
         viewport.lwt_on = self.show_lwt.isChecked()

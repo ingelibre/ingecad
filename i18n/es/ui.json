@@ -2341,5 +2341,10 @@
   "Toolbar icon size:": "Tamaño de los iconos de las barras:",
   "Small": "Pequeño",
   "Large": "Grande",
-  "Extra large": "Muy grande"
+  "Extra large": "Muy grande",
+  "Dark": "Oscuro",
+  "Light": "Claro",
+  "Follow the system": "El del sistema",
+  "Interface theme:": "Tema de la interfaz:",
+  "The colors of menus, toolbars, panels and dialogs. The drawing area keeps its own background: Colors...": "Los colores de menús, barras, paneles y diálogos. El área de dibujo mantiene su propio fondo: Colores..."
 }
