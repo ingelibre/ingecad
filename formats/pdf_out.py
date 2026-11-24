@@ -54,6 +54,32 @@ def _plot_context(doc, table):
                 return self.current_layout_properties.default_color
             return "#%02x%02x%02x" % tuple(table.pen_color(aci, rgb))
 
+        # What is ByLayer -- nearly everything -- takes the pen of the
+        # layer's colour; ezdxf asks the table for entity colours only.
+        def resolve_layer_properties(self, layer):
+            properties = super().resolve_layer_properties(layer)
+            if layer.dxf.hasattr("true_color"):
+                rgb = tuple(layer.rgb)
+                aci = _nearest_aci(rgb)
+            else:
+                aci = layer.color if 0 < layer.color < 256 else 7
+                # 7 is black on paper, and said here: left to the canvas it
+                # would skip the table
+                rgb = ((0, 0, 0) if aci == 7 else
+                       _colors.int2rgb(_colors.DXF_DEFAULT_COLORS[aci]))
+                properties.has_aci_color_7 = False
+            properties.color = ("#%02x%02x%02x" % tuple(table.pen_color(aci, rgb))
+                                + properties.color[7:])     # transparency
+            return properties
+
+        def resolve_lineweight(self, entity, *, resolved_layer=None):
+            pen = self.resolve_pen(entity, resolved_layer=resolved_layer)
+            if 0 < pen < 256 and self.plot_styles[pen].lineweight:
+                # 0.00 mm reads back as None: the thinnest pen there is
+                return max(0.01, self.plot_styles.get_lineweight(pen) or 0.0)
+            return super().resolve_lineweight(entity,
+                                              resolved_layer=resolved_layer)
+
     return PlotRenderContext(doc, ctb=table.table, export_mode=True)
 
 
