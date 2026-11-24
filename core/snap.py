@@ -74,6 +74,9 @@ _TARGET_CODE = {kind: i for i, kind in enumerate(TARGET_KINDS)}
 # index uses, so both agree on where a curve is.
 CURVE_SAGITTA = 500
 
+#: The nearest segments INT tries against each other, every pair of them.
+INT_SEGMENTS = 128
+
 
 @dataclass(frozen=True)
 class SnapHit:
@@ -872,6 +875,11 @@ class SnapEngine:
         best = None
         segs = self._segs
         if len(segs):
+            b = self._seg_bounds
+            segs = segs[(b[:, 0] - threshold <= cx) & (b[:, 2] + threshold >= cx)
+                        & (b[:, 1] - threshold <= cy)
+                        & (b[:, 3] + threshold >= cy)]
+        if len(segs):
             for end, other in ((slice(2, 4), slice(0, 2)),
                                (slice(0, 2), slice(2, 4))):
                 e, o = segs[:, end], segs[:, other]
@@ -928,6 +936,15 @@ class SnapEngine:
         length = math.sqrt(l2[i])
         return (float(dx[i] / length), float(dy[i] / length))
 
+    @staticmethod
+    def _near_round(rows, oidx, cx: float, cy: float, threshold: float):
+        if not len(rows):
+            return rows, oidx
+        reach = rows[:, 2] + threshold
+        near = (np.abs(rows[:, 0] - cx) <= reach) \
+            & (np.abs(rows[:, 1] - cy) <= reach)
+        return rows[near], oidx[near]
+
     def find(
         self,
         cursor: tuple[float, float],
@@ -965,7 +982,13 @@ class SnapEngine:
             if best is None or key < best[0]:
                 best = (key, d, SnapHit(x, y, kind, circle=circle))
 
-        circles, arcs, points = self._circles, self._arcs, self._points
+        points = self._points
+        # Circles and arcs whose box reaches the cursor: everything they
+        # offer is their centre or lies on their rim.
+        circles, circle_oids = self._near_round(
+            self._circles, self._circle_oidx, cx, cy, threshold)
+        arcs, arc_oids = self._near_round(
+            self._arcs, self._arc_oidx, cx, cy, threshold)
 
         # ONE bounds pass selects the segments near the cursor; every snap
         # kind below works on those candidates only.
@@ -1096,8 +1119,14 @@ class SnapEngine:
             # The tangent points from the previous point to a round object:
             # the two touch points of the tangent lines through it.
             fx, fy = from_point
+            # Only rims within reach of the cursor: a touch point is on its
+            # rim, so no other can be. Solving every arc of the drawing cost
+            # 3 us each -- 85 ms per mouse move with 26 000 of them, seconds
+            # on a road plan whose symbols draw a million (#111).
             for arr, full in ((circles, True), (arcs, False)):
-                for row in arr:
+                rim = np.abs(np.hypot(cx - arr[:, 0], cy - arr[:, 1])
+                             - arr[:, 2]) <= threshold
+                for row in arr[rim]:
                     for tx, ty in _tangent_points(row, fx, fy):
                         if full or _angle_in_sweep(
                                 math.atan2(ty - row[1], tx - row[0]) % math.tau,
@@ -1162,30 +1191,39 @@ class SnapEngine:
             segs = np.vstack([segs, curves]) if len(segs) else curves
             seg_oids = (np.concatenate([seg_oids, curve_oids])
                         if len(seg_oids) else curve_oids)
-        near_idx = np.arange(len(segs))[:64]  # dense areas: cap pairwise work
-        if "INT" in kinds and len(near_idx) >= 2:
-            for j, a in enumerate(near_idx):
-                for b_ in near_idx[j + 1:]:
-                    # An entity does not intersect itself: two chords of the
-                    # same curve meet at every flattening vertex, and that is
-                    # a seam of ours, not a feature of the drawing.
-                    if len(seg_oids) and seg_oids[a] == seg_oids[b_]:
-                        continue
-                    hit = _seg_intersection(segs[a], segs[b_])
-                    if hit is not None:
-                        offer("INT", hit[0], hit[1])
+        # From here on every kind needs the cursor over the segment itself,
+        # so its bounds are not enough: a long diagonal's box holds half the
+        # drawing, and the cap dropped the two lines under the cursor for 64
+        # that went by far away -- INT came and went with the file's order
+        # (#111). The nearest go first; the cap then drops only the farthest.
+        if len(segs) and kinds & {"INT", "PER", "NEA"}:
+            off = _segment_distances(segs, cx, cy)
+            # (a hair of slack: these are float64 differences at UTM size)
+            near = np.nonzero(off <= threshold * (1.0 + 1e-6))[0]
+            near = near[np.argsort(off[near], kind="stable")]
+            segs, seg_oids = segs[near], seg_oids[near]
+        near_idx = range(min(len(segs), 64))  # dense areas: cap pairwise work
+        if "INT" in kinds and len(segs) >= 2:
+            # An entity does not intersect itself: two chords of the same
+            # curve meet at every flattening vertex, and that is a seam of
+            # ours, not a feature of the drawing.
+            for x, y in _nearest_crossing(segs[:INT_SEGMENTS],
+                                          seg_oids[:INT_SEGMENTS], cx, cy):
+                offer("INT", x, y)
         if "INT" in kinds:
             # Circles, arcs and a polyline's curved segments cross lines and
             # each other too (#82: INT answered only between straight
             # segments). Only rims within reach of the cursor take part.
             rims = []
-            for arr, oids, full in ((circles, self._circle_oidx, True),
-                                    (arcs, self._arc_oidx, False)):
+            for arr, oids, full in ((circles, circle_oids, True),
+                                    (arcs, arc_oids, False)):
                 if not len(arr):
                     continue
-                reach = np.abs(np.hypot(cx - arr[:, 0], cy - arr[:, 1])
-                               - arr[:, 2]) <= threshold
-                for i in np.nonzero(reach)[0][:32]:
+                off = np.abs(np.hypot(cx - arr[:, 0], cy - arr[:, 1])
+                             - arr[:, 2])
+                reach = np.nonzero(off <= threshold)[0]
+                # the 32 nearest the cursor, not the file's first 32 (#111)
+                for i in reach[np.argsort(off[reach], kind="stable")][:32]:
                     rims.append((arr[i], int(oids[i]) if len(oids) else -1, full))
             for j, (row, oid, full) in enumerate(rims):
                 for a in near_idx:
@@ -1242,6 +1280,41 @@ class SnapEngine:
                         offer("NEA", p[0], p[1])
 
         return best[2] if best else None
+
+
+def _segment_distances(segs, px: float, py: float) -> np.ndarray:
+    """How far (px, py) is from each segment."""
+    dx, dy = segs[:, 2] - segs[:, 0], segs[:, 3] - segs[:, 1]
+    l2 = dx * dx + dy * dy
+    t = np.clip(((px - segs[:, 0]) * dx + (py - segs[:, 1]) * dy)
+                / np.where(l2 > 0, l2, 1.0), 0.0, 1.0)
+    return np.hypot(segs[:, 0] + t * dx - px, segs[:, 1] + t * dy - py)
+
+
+def _nearest_crossing(segs, oids, px: float, py: float) -> list:
+    """The crossing nearest to (px, py) between segments of different
+    objects, as a list of one point or none."""
+    i, j = np.triu_indices(len(segs), 1)
+    other = oids[i] != oids[j]
+    i, j = i[other], j[other]
+    if not len(i):
+        return []
+    a, b = segs[i], segs[j]
+    ax, ay = a[:, 2] - a[:, 0], a[:, 3] - a[:, 1]
+    bx, by = b[:, 2] - b[:, 0], b[:, 3] - b[:, 1]
+    ox, oy = b[:, 0] - a[:, 0], b[:, 1] - a[:, 1]
+    d = ax * by - ay * bx
+    crossing = np.abs(d) >= 1e-12               # parallel ones do not cross
+    d = np.where(crossing, d, 1.0)
+    t = (ox * by - oy * bx) / d
+    u = (ox * ay - oy * ax) / d
+    crossing &= (t >= 0.0) & (t <= 1.0) & (u >= 0.0) & (u <= 1.0)
+    if not crossing.any():
+        return []
+    x = (a[:, 0] + t * ax)[crossing]
+    y = (a[:, 1] + t * ay)[crossing]
+    k = int(np.argmin(np.hypot(x - px, y - py)))
+    return [(float(x[k]), float(y[k]))]
 
 
 def _segment_circle_crossings(seg, row):
@@ -1335,17 +1408,3 @@ def _closest_on_circle(row, px, py, full: bool):
         if a > a1:
             return None
     return (cx + r * math.cos(ang), cy + r * math.sin(ang))
-
-
-def _seg_intersection(s1, s2):
-    """Intersection point of two segments, or None."""
-    x1, y1, x2, y2 = s1
-    x3, y3, x4, y4 = s2
-    d = (x2 - x1) * (y4 - y3) - (y2 - y1) * (x4 - x3)
-    if abs(d) < 1e-12:
-        return None
-    t = ((x3 - x1) * (y4 - y3) - (y3 - y1) * (x4 - x3)) / d
-    u = ((x3 - x1) * (y2 - y1) - (y3 - y1) * (x2 - x1)) / d
-    if 0.0 <= t <= 1.0 and 0.0 <= u <= 1.0:
-        return (x1 + t * (x2 - x1), y1 + t * (y2 - y1))
-    return None

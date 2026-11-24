@@ -1374,8 +1374,29 @@ class _TrimExtendBase(Tool):
             self._replace("EXTEND", entity,
                           [lambda msp, c=center, r=radius, a=arc:
                                msp.add_arc(c, r, a[0], a[1])])
+        elif t == "RAY":
+            self._extend_ray(entity, segs, circles)
         else:
-            self.ctx.echo(tr("EXTEND supports LINE, ARC and PLINE for now."))
+            self.ctx.echo(tr("EXTEND supports LINE, ARC, PLINE and RAY for now."))
+
+    def _extend_ray(self, entity, segs, circles) -> None:
+        """A ray has one end, its base: it goes back to the first boundary
+        behind it, wherever the ray is picked, and still runs the same way."""
+        base, unit = entity.dxf.start, entity.dxf.unit_vector
+        length = math.hypot(unit.x, unit.y)
+        if length < 1e-12:
+            return
+        ux, uy = unit.x / length, unit.y / length
+        # one unit of it is its whole line for extend_segment, and keeps the
+        # end's tolerance that of a drawn line (the pick chord is 1e6 long)
+        new = editmath.extend_segment(
+            (base.x, base.y, base.x + ux, base.y + uy), segs, circles, 0.0)
+        if new is None:
+            self.ctx.echo(tr("No boundary edge to extend to."))
+            return
+        self._replace("EXTEND", entity, [
+            lambda msp, p=new: msp.add_ray((p[0], p[1], base.z),
+                                           (ux, uy, 0.0))])
 
 
 class TrimTool(_TrimExtendBase):
@@ -1840,8 +1861,14 @@ def _fence_crossing(entity, a: Point, b: Point):
     from ezdxf.math import Vec2, intersection_line_line_2d
 
     try:
-        vertices = [Vec2(v) for v in ezpath.make_path(entity).flattening(
-            max(math.dist(a, b) * 1e-4, 1e-9))]
+        if entity.dxftype() in ("XLINE", "RAY"):      # ezdxf has no path of it
+            from core.select import construction_line_segment
+
+            x0, y0, x1, y1 = construction_line_segment(entity)
+            vertices = [Vec2(x0, y0), Vec2(x1, y1)]
+        else:
+            vertices = [Vec2(v) for v in ezpath.make_path(entity).flattening(
+                max(math.dist(a, b) * 1e-4, 1e-9))]
     except Exception:  # noqa: BLE001 -- an object the fence cannot read
         return None
     start, end = Vec2(a), Vec2(b)
@@ -1863,6 +1890,15 @@ def _point_on_entity_near(entity, target: Point):
                entity.dxf.end.x, entity.dxf.end.y)
         u = _param_on_segment(seg, target)
         return (seg[0] + u * (seg[2] - seg[0]), seg[1] + u * (seg[3] - seg[1]))
+    if t in ("XLINE", "RAY"):
+        base, unit = entity.dxf.start, entity.dxf.unit_vector
+        l2 = unit.x * unit.x + unit.y * unit.y
+        if l2 < 1e-24:
+            return None
+        u = ((target[0] - base.x) * unit.x + (target[1] - base.y) * unit.y) / l2
+        if t == "RAY":
+            u = max(u, 0.0)
+        return (base.x + u * unit.x, base.y + u * unit.y)
     if t in ("CIRCLE", "ARC"):
         cx, cy, r = ocs.circle_wcs(entity)
         ang = math.atan2(target[1] - cy, target[0] - cx)
