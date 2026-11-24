@@ -357,6 +357,28 @@ They are the project's own, not extra ones:
    suite runs (`pytest tests/` is what CI executes), and drive the tools
    headless the way `tests/test_topografia_points.py` does.
 
+## The interface theme
+
+The interface is dark unless the user chose the light theme (Options >
+Display > Interface theme), and it changes live. The drawing area is not part
+of it: anything a plugin draws on the canvas goes by the canvas, not by this.
+
+- **Dialogs, pages and panels** made of ordinary widgets need nothing: they
+  draw with the application palette. Do not set a fixed colour; where one is
+  needed, `palette(text)`, `palette(base)`, `palette(mid)`... in a style sheet
+  follow the theme by themselves.
+- **Icons** (`icon=` of a menu or toolbar entry) are drawn for the dark
+  toolbar. On the light one IngeCAD uses `star-light.svg` next to `star.svg`
+  if you ship it; without it, an icon that would be lost there (most of it
+  nearly white) gets its pale pixels darkened, and any other is shown as it
+  is. A mid-tone icon with a contrast of 3:1 on both `#2d2d30` and `#f2f3f5`
+  needs neither.
+- **To know the theme**, `from views import theme`: `theme.is_dark()`,
+  `theme.color("icon")` (the ink of the icons), `theme.color("icon_accent")`,
+  `theme.color("note")`. `theme.style(widget, "QLabel { color: @note; }")`
+  sets a style sheet that follows the theme. A `QWidget` subclass with a
+  `theme_changed()` method has it called after each change.
+
 ## Checking an install
 
 `ingecad --check` (or `python main.py --check`) lists the plugins found and
