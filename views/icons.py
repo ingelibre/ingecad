@@ -26,6 +26,22 @@ _RUBBER = QColor(0xE3, 0xC2, 0x6E)
 _RUBBER_TIP = QColor(0xD8, 0x6B, 0x62)
 SIZE = 24
 
+#: Toolbar icon sizes Options offers, in logical pixels.
+TOOLBAR_SIZES = (16, 24, 32, 48)
+SETTING_TOOLBAR_ICON = "display/toolbar_icon_size"
+
+
+def toolbar_icon_size() -> int:
+    from core.prefs import int_pref
+
+    size = int_pref(SETTING_TOOLBAR_ICON, SIZE, TOOLBAR_SIZES[0],
+                    TOOLBAR_SIZES[-1])
+    return size if size in TOOLBAR_SIZES else SIZE
+
+
+#: Pixels per drawing unit of the pixmap being painted (see command_icon).
+_density = 1
+
 
 def _pen(p: QPainter, color: QColor, width: float = 1.4,
          style=Qt.SolidLine) -> None:
@@ -66,9 +82,10 @@ def _shaft(p: QPainter, x0: float, y0: float, x1: float, y1: float,
 
 
 def _canvas() -> tuple[QPixmap, QPainter]:
-    pm = QPixmap(SIZE, SIZE)
+    pm = QPixmap(SIZE * _density, SIZE * _density)
     pm.fill(Qt.transparent)
     p = QPainter(pm)
+    p.scale(_density, _density)
     p.setRenderHint(QPainter.Antialiasing)
     pen = QPen(_STROKE, 1.4)
     pen.setCapStyle(Qt.RoundCap)
@@ -1121,8 +1138,19 @@ _PAINTERS = {
 
 
 def command_icon(name: str) -> QIcon:
+    """The command's icon at 24 px and, for the larger toolbars, at 48: an
+    icon is never drawn larger than its largest pixmap."""
+    global _density
     painter = _PAINTERS.get(name)
-    return QIcon(painter()) if painter else QIcon()
+    if painter is None:
+        return QIcon()
+    icon = QIcon(painter())
+    _density = 2
+    try:
+        icon.addPixmap(painter())
+    finally:
+        _density = 1
+    return icon
 
 
 # -- Layers panel states (#100) -------------------------------------------------

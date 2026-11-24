@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
-from PySide6.QtCore import (QEvent, QPoint, QSettings, Qt,
+from PySide6.QtCore import (QEvent, QPoint, QSettings, QSize, Qt,
                             QThread, QTimer, Signal)
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence
 from PySide6.QtWidgets import (
@@ -445,6 +445,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         self._build_sidebar()
         self._build_toolbars()
         self._restore_toolbars()
+        self.refresh_toolbar_icons()
         self.plugins.activate_enabled()
         self.viewport.cursorMoved.connect(self._on_cursor_moved)
 
@@ -3393,6 +3394,15 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         self._build_standard_toolbar()
         self._build_props_toolbar()
         self._build_blockedit_toolbar()
+
+    def refresh_toolbar_icons(self) -> None:
+        """Options' toolbar icon size, on every bar docked or floating; a
+        bar added later (a plugin's) takes it from the window."""
+        from views import icons
+
+        size = icons.toolbar_icon_size()
+        if self.iconSize() != QSize(size, size):
+            self.setIconSize(QSize(size, size))
 
     #: The core toolbars the user can turn off and on (right click on any
     #: bar); the Block Editor's comes and goes with BEDIT on its own.

@@ -2325,5 +2325,9 @@
   "Display the UCS icon": "Mostrar el icono del SCP",
   "Display the X and Y axis lines": "Mostrar las líneas de los ejes X e Y",
   "UCSICON: the X and Y arrows at the origin, or in the corner when the origin is out of view.": "UCSICON: las flechas X e Y en el origen, o en la esquina cuando el origen no está a la vista.",
-  "Enter an option [ON/OFF] <{current}>:": "Indique una opción [ON/OFF] <{current}>:"
+  "Enter an option [ON/OFF] <{current}>:": "Indique una opción [ON/OFF] <{current}>:",
+  "Toolbar icon size:": "Tamaño de los iconos de las barras:",
+  "Small": "Pequeño",
+  "Large": "Grande",
+  "Extra large": "Muy grande"
 }

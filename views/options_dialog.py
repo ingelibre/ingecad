@@ -43,7 +43,7 @@ from PySide6.QtWidgets import (
 from core.i18n import tr
 from core.prefs import bool_pref as _bool_setting
 from render import backend
-from views import apertures
+from views import apertures, icons
 from views import viewport as viewport_prefs
 
 #: Right-click in the drawing area with nothing selected and no command
@@ -238,6 +238,17 @@ class OptionsDialog(QDialog):
         self.show_axes = QCheckBox(tr("Display the X and Y axis lines"), box)
         self.show_axes.setChecked(bool(self.window.viewport.axes_on))
         inner.addWidget(self.show_axes)
+        row = QHBoxLayout()
+        row.addWidget(QLabel(tr("Toolbar icon size:"), box))
+        self.toolbar_icons = QComboBox(box)
+        for label, size in zip((tr("Small"), tr("Normal"), tr("Large"),
+                                tr("Extra large")), icons.TOOLBAR_SIZES):
+            self.toolbar_icons.addItem(f"{label} ({size} px)", size)
+        self.toolbar_icons.setCurrentIndex(
+            self.toolbar_icons.findData(icons.toolbar_icon_size()))
+        row.addWidget(self.toolbar_icons)
+        row.addStretch(1)
+        inner.addLayout(row)
         self.vsync = QCheckBox(
             tr("Wait for the screen refresh (no tearing)"), box)
         self.vsync.setChecked(_bool_setting(SETTING_VSYNC, True))
@@ -452,6 +463,9 @@ class OptionsDialog(QDialog):
         viewport = self.window.viewport
         viewport.lwt_on = self.show_lwt.isChecked()
         viewport.grid_on = self.show_grid.isChecked()
+        settings.setValue(icons.SETTING_TOOLBAR_ICON,
+                          self.toolbar_icons.currentData())
+        self.window.refresh_toolbar_icons()
         settings.setValue(viewport_prefs.SETTING_UCSICON,
                           self.show_ucsicon.isChecked())
         settings.setValue(viewport_prefs.SETTING_AXES,
