@@ -67,6 +67,8 @@ class Document:
         self.revision = 0
         #: bumped when a block definition changes (see History._mark_blocks)
         self.blocks_revision = 0
+        #: Saved as DXF 2000 (#147): Save goes on writing that format.
+        self.dxf_2000 = False
         #: The last PLOT dialog settings per layout name, for the session:
         #: the dialog reopens as it was left, the way AutoCAD's does.
         self.plot_settings: dict[str, dict] = {}
@@ -146,7 +148,9 @@ class Document:
         """
         path = Path(path)
         try:
-            doc = ezdxf.readfile(path)
+            from core.encoding import read_dxf
+
+            doc = read_dxf(path)
         except OSError as exc:
             raise DocumentError(str(exc)) from exc
         except Exception:
@@ -206,7 +210,8 @@ class Document:
 
     def save_as(self, path: Path, version: str = "r2000") -> str:
         """Save as DXF directly, or as DWG r2000 through LibreDWG (bundled)
-        — see ``formats.dwg_bridge.dwg_write_engine``.
+        — see ``formats.dwg_bridge.dwg_write_engine``. A DXF is written in
+        the drawing's own version, or in R2000 while :attr:`dxf_2000`.
 
         Returns ``(engine, warnings)``: engine is "dxf" or "libredwg";
         warnings is a list of human-readable strings from the verified save
@@ -225,7 +230,12 @@ class Document:
         :meth:`saved_to` once it has succeeded."""
         path = Path(path)
         if path.suffix.lower() != ".dwg":
-            self.doc.saveas(path)
+            if self.dxf_2000:
+                from core.encoding import write_dxf_2000
+
+                write_dxf_2000(self.doc, path)
+            else:
+                self.doc.saveas(path)
             return lambda: ("dxf", [])
         import shutil
 

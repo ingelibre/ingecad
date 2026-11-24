@@ -1236,13 +1236,17 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         if self.document is None:
             self.command_line.echo(tr("Nothing to export yet."))
             return
+        r2000 = False
         if args:
             path = args[0]
+            r2000 = len(args) > 1 and args[1] == "2000"
         else:
-            path, _f = file_dialogs.get_save_file(
+            path, selected = file_dialogs.get_save_file(
                 self, tr("Export to DXF"),
                 Path(self.document.name).stem + ".dxf",
-                tr("DXF (*.dxf)"), preferred=self.document.path)
+                ";;".join([tr("DXF (*.dxf)"), tr("DXF 2000 (*.dxf)")]),
+                preferred=self.document.path)
+            r2000 = selected == tr("DXF 2000 (*.dxf)")
         if not path:
             return
         path = Path(path)
@@ -1251,7 +1255,12 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         doc = self.document.doc
         keep = doc.filename
         try:
-            doc.saveas(path)
+            if r2000:
+                from core.encoding import write_dxf_2000
+
+                write_dxf_2000(doc, path)
+            else:
+                doc.saveas(path)
         except Exception as exc:          # noqa: BLE001 - reported, not raised
             self.command_line.echo(
                 tr("Cannot export {name}: {error}", name=path.name, error=str(exc)))
@@ -1259,7 +1268,8 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         finally:
             doc.filename = keep           # the open drawing keeps its own file
         self.command_line.echo(tr("Exported {name} (DXF {version})",
-                                  name=path.name, version=doc.acad_release))
+                                  name=path.name,
+                                  version="R2000" if r2000 else doc.acad_release))
 
     def _publish_dialog(self) -> None:
         """PUBLISH (p. 1509): the layouts of the drawing into one PDF."""
@@ -6501,13 +6511,33 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         if not filename:
             return False
         path = Path(filename)
+        formats = self._save_formats()
+        key = next((k for k, text in formats if text == selected), formats[0][0])
+        extension = ".dwg" if key == "dwg" else ".dxf"
         if path.suffix.lower() not in (".dwg", ".dxf"):
-            path = path.with_suffix(".dwg" if "dwg" in selected.lower() else ".dxf")
-        return self._write_document(path, "r2000")
+            path = path.with_suffix(extension)
+        elif path.suffix.lower() != extension and key != formats[0][0]:
+            # a format picked in the list, over the extension the suggested
+            # name still has (some file choosers do not change it): the
+            # choice wins, and the chooser never asked about THIS file
+            path = path.with_suffix(extension)
+            if path.exists() and QMessageBox.question(
+                    self, tr("Save Drawing As"),
+                    tr("{name} already exists. Replace it?", name=path.name)
+                    ) != QMessageBox.Yes:
+                return False
+        return self._write_document(
+            path, dxf_2000=key == "dxf2000" and path.suffix.lower() == ".dxf")
+
+    def _save_formats(self) -> list[tuple[str, str]]:
+        """What Save As offers, as (key, filter), the one it starts on
+        first: DWG r2000 (LibreDWG, bundled); DXF in the drawing's own
+        version, always exact; DXF R2000 for programs that read no later."""
+        return [("dwg", tr("DWG (*.dwg)")), ("dxf", tr("DXF (*.dxf)")),
+                ("dxf2000", tr("DXF 2000 (*.dxf)"))]
 
     def _save_filters(self) -> str:
-        """DWG r2000 (LibreDWG, bundled); DXF, always exact."""
-        return ";;".join([tr("DWG (*.dwg)"), tr("DXF (*.dxf)")])
+        return ";;".join(text for _key, text in self._save_formats())
 
     def save_document(self) -> bool:
         """SAVE / QSAVE / Ctrl+S — write over the file that is open.
@@ -6903,8 +6933,10 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
             raise worker.error
         return worker.result
 
-    def _write_document(self, path: Path, version: str = "r2000") -> bool:
-        """The shared tail of SAVE and SAVEAS: write, report, warn."""
+    def _write_document(self, path: Path, version: str = "r2000",
+                        dxf_2000: bool | None = None) -> bool:
+        """The shared tail of SAVE and SAVEAS: write, report, warn.
+        ``dxf_2000`` None keeps the drawing's format (SAVE)."""
         if self.document is None:
             return False
         reason = self.plugins.veto("save")
@@ -6914,9 +6946,13 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         if self._save_worker is not None:
             return False           # one save at a time (input is held meanwhile)
         self._autosave_gate()      # never write while the .sv$ is being made
+        previous = self.document.dxf_2000
+        if dxf_2000 is not None:
+            self.document.dxf_2000 = dxf_2000
         try:
             engine, warnings = self._save_off_the_ui_thread(path, version)
         except Exception as exc:
+            self.document.dxf_2000 = previous
             QMessageBox.warning(
                 self,
                 tr("Save Drawing"),
@@ -6934,6 +6970,10 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
             # layout settings are simplified on the way out (older container).
             self.command_line.echo(
                 tr("Saved {name} (DWG r2000)", name=path.name))
+        elif self.document.dxf_2000:
+            self.command_line.echo(
+                tr("Saved {name} (DXF {version})", name=path.name,
+                   version="R2000"))
         else:
             self.command_line.echo(tr("Saved {name}", name=path.name))
         # Verified save: the file is written either way, but if the DWG did not

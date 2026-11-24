@@ -29,6 +29,7 @@ this the canvas shows the raw code instead of the character.
 from __future__ import annotations
 
 import re
+from contextlib import contextmanager
 from pathlib import Path
 
 #: The DXF version handed to ``dxf2dwg``. Matches the DWG we write (r2000),
@@ -85,6 +86,44 @@ def decode_escapes(text: str) -> str:
         return decoded.encode("utf-16", "surrogatepass").decode("utf-16")
     except UnicodeError:
         return decoded
+
+
+def read_dxf(path: Path):
+    """``ezdxf.readfile``, with the characters an R2000 file cannot hold.
+
+    Before R2007 a DXF is in one codepage, and any other character is
+    written ``\\U+xxxx`` -- in texts and in the names of layers, layouts and
+    blocks alike. ezdxf writes those but does not read them back, so what it
+    would show (and compare names by) is the raw code. Later files are UTF-8
+    and are read as they are, as is a file with no escape in it.
+    """
+    import io
+    import mmap
+
+    import ezdxf
+
+    path = Path(path)
+    with open(path, "rb") as fh:
+        if fh.read(22).startswith(b"AutoCAD Binary DXF"):
+            return ezdxf.readfile(path)
+        with mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as view:
+            escaped = view.find(b"\\U+") >= 0
+    info = ezdxf.filemanagement.dxf_file_info(path) if escaped else None
+    if info is None or info.version >= "AC1021":
+        return ezdxf.readfile(path)
+
+    def one(match) -> str:
+        code = int(match.group(1), 16)
+        # never a control character (a line end would break the tags) nor
+        # half of a surrogate pair
+        return match.group(0) if code < 0xA0 or 0xD800 <= code < 0xE000 \
+            else chr(code)
+
+    with open(path, "rt", encoding=info.encoding,
+              errors="surrogateescape") as fh:
+        doc = ezdxf.read(io.StringIO(_ESCAPE_RE.sub(one, fh.read())))
+    doc.filename = str(path)
+    return doc
 
 
 def decode_escapes_in_document(doc) -> int:
@@ -389,6 +428,30 @@ def _withdraw_class_versions(doc, marked: list, registered: list) -> None:
         doc.appids.remove(appid)
 
 
+@contextmanager
+def _as_r2000(doc):
+    """The drawing as R2000 while it is written, then exactly as it was."""
+    old_version = doc.dxfversion
+    fields = _downgrade_fields(doc)
+    marked, registered = _state_class_versions(doc)
+    try:
+        doc.dxfversion = INTERMEDIATE_DXF_VERSION
+        yield
+    finally:
+        doc.dxfversion = old_version
+        for sub, original in fields:
+            sub[:] = original
+        _withdraw_class_versions(doc, marked, registered)
+
+
+def write_dxf_2000(doc, dxf_path: Path) -> None:
+    """Write a DXF R2000 (AC1015) whatever the drawing's own version is
+    (#147). What R2000 has no group for -- true colours, transparency,
+    objects of later formats -- is simplified in the file only."""
+    with _as_r2000(doc):
+        doc.saveas(dxf_path)
+
+
 def write_dwg_intermediate(doc, dxf_path: Path) -> None:
     """Write the DXF that ``dxf2dwg`` will convert.
 
@@ -421,7 +484,6 @@ def write_dwg_intermediate(doc, dxf_path: Path) -> None:
                 d.set(name, default)
                 materialized.append((d, name))
 
-    old_version = doc.dxfversion
     original_init = TagWriter.__init__
 
     def forced_init(self, *args, **kwargs):
@@ -430,17 +492,11 @@ def write_dwg_intermediate(doc, dxf_path: Path) -> None:
         # shadowed, which is why this wraps the constructor.
         self.force_optional = True
 
-    fields = _downgrade_fields(doc)
-    marked, registered = _state_class_versions(doc)
     try:
-        doc.dxfversion = INTERMEDIATE_DXF_VERSION
-        TagWriter.__init__ = forced_init
-        doc.saveas(dxf_path)
+        with _as_r2000(doc):
+            TagWriter.__init__ = forced_init
+            doc.saveas(dxf_path)
     finally:
         TagWriter.__init__ = original_init
-        doc.dxfversion = old_version
-        for sub, original in fields:
-            sub[:] = original
-        _withdraw_class_versions(doc, marked, registered)
         for namespace, name in materialized:
             namespace.discard(name)
