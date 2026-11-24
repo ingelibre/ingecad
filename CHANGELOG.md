@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.8.1 — 2026-11-23
+
+Two fixes, for drawings with more than one sheet.
+
+- **The sheets of a DWG open with their viewports on.** Since 0.6.7,
+  opening a DWG with several sheets left the viewports of every sheet but
+  the current one off: the sheet showed its title block and nothing in its
+  windows, and each save and open added one more main viewport. Nothing
+  was lost, and drawings already saved that way, as DWG or DXF, are
+  repaired when they are opened; save them again to keep the repair.
+- **A sheet prints even when one of its objects cannot be drawn.** The
+  object is skipped; before, it stopped the whole plot or PDF.
+
 ## v0.8.0 — 2026-11-10
 
 What users reported, fixed one by one, a wider contract for extensions,

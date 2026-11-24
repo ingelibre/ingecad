@@ -86,6 +86,12 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.8.1" date="2026-11-23">
+      <description>
+        <p>Two fixes. The sheets of a DWG with several sheets open with their viewports on. Since 0.6.7 only the current sheet showed its viewports. Drawings already saved that way are repaired when they are opened. A sheet prints even when one of its objects cannot be drawn.</p>
+        <p xml:lang="es">Dos arreglos. Las láminas de un DWG con varias láminas se abren con sus ventanas gráficas encendidas. Desde la 0.6.7 sólo la lámina actual las mostraba. Los dibujos ya guardados así se reparan al abrirlos. Una lámina se imprime aunque uno de sus objetos no se pueda dibujar.</p>
+      </description>
+    </release>
     <release version="0.8.0" date="2026-11-10">
       <description>
         <p>What users reported, fixed one by one. Pattern hatches: dense ones are refused instead of freezing, they are found inside rooms closed by blocks, their pattern follows them when moved or placed in a block, and EXPLODE breaks one into lines. Construction lines and rays can be trimmed, filleted and offset. New: ARRAYPATH, COPY Array, a block list with thumbnails in the Palette, -BLOCK and -INSERT at the prompt, the spacebar as Enter. A drawing saved as DWG opens elsewhere without being recovered. Panning inside a viewport is fluid on sheets whose viewports use different annotation scales. Dimension text follows the style's unit format, with arc symbols, framed text and twenty arrowheads. A wider contract for extensions, and Lao and Thai translations.</p>
