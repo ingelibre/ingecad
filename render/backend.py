@@ -973,7 +973,10 @@ class TolerantFrontend(Frontend):
             self._xref_contexts = {}
         ctx = self._xref_contexts.get(id(xdoc))
         if ctx is None:
-            ctx = TolerantRenderContext(xdoc.doc)
+            # of this drawing's kind: plotted through the same plot style
+            # table, without the layers that do not plot
+            ctx = type(self.ctx)(xdoc.doc, ctb=self.ctx.override_ctb,
+                                 export_mode=self.ctx.export_mode)
             self._xref_contexts[id(xdoc)] = ctx
         # the referenced entities land on THIS canvas
         ctx.current_layout_properties = self.ctx.current_layout_properties

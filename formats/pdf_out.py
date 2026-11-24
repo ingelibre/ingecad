@@ -33,12 +33,15 @@ class _PlotRenderContext:
 
 def _plot_context(doc, table):
     from ezdxf import colors as _colors
-    from ezdxf.addons.drawing import RenderContext
+
+    # the canvas's context: what it forgives on screen it forgives on paper,
+    # and the frontend makes another of the same kind for each xref
+    from render.backend import TolerantRenderContext
 
     if table is None or table.named:
-        return RenderContext(doc, export_mode=True)
+        return TolerantRenderContext(doc, export_mode=True)
 
-    class PlotRenderContext(RenderContext):
+    class PlotRenderContext(TolerantRenderContext):
         def _true_entity_color(self, true_color, aci):
             if true_color is not None:
                 rgb = tuple(true_color)
