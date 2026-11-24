@@ -2321,5 +2321,10 @@
   "Specify number of items or [Fill entire path] <{current}>:": "Precise el número de elementos o [Rellenar todo el camino(F)] <{current}>:",
   "{n} items fit on the path.": "Caben {n} elementos en el camino.",
   "Path Array": "Matriz de camino",
-  "Right-click in the drawing area, with no command running and objects selected:": "Clic derecho en el área de dibujo, sin comando en curso y con objetos designados:"
+  "Right-click in the drawing area, with no command running and objects selected:": "Clic derecho en el área de dibujo, sin comando en curso y con objetos designados:",
+  "Dark": "Oscuro",
+  "Light": "Claro",
+  "Follow the system": "El del sistema",
+  "Interface theme:": "Tema de la interfaz:",
+  "The colors of menus, toolbars, panels and dialogs. The drawing area keeps its own background: Colors...": "Los colores de menús, barras, paneles y diálogos. El área de dibujo mantiene su propio fondo: Colores..."
 }

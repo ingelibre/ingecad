@@ -3,7 +3,7 @@
 """Painted line-art icons for the Draw and Modify toolbars.
 
 Self-contained: each icon is drawn with QPainter into a pixmap, no image
-files. Monochrome light strokes on transparent, sized for a 24 px toolbar.
+files. Strokes in the theme's ink on transparent, sized for a 24 px toolbar.
 Style echoes the classic AutoCAD toolbar glyphs (thin geometric line art).
 """
 from __future__ import annotations
@@ -14,16 +14,16 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (QBrush, QColor, QIcon, QPainter, QPainterPath, QPen,
                            QPixmap, QPolygonF, QTransform)
 
+from views import theme
+from views.theme import color as _ink
+
 # Sampled from AutoCAD's own dark-theme ribbon (2026-08-11 screenshot):
 # the primary geometry is near-white and the SECOND object — the copies, the
 # mirrored twin, the smaller scale, the array — is a light steel blue.
 # There is no red anywhere in the modify glyphs; the only warm colour in the
 # whole panel is the eraser's rubber.
-_STROKE = QColor(0xF0, 0xF4, 0xF6)
-_ACCENT = QColor(0x8F, 0xB8, 0xD8)
-_ACTION = _ACCENT          # kept for the icons that used it; no red
-_RUBBER = QColor(0xE3, 0xC2, 0x6E)
-_RUBBER_TIP = QColor(0xD8, 0x6B, 0x62)
+# On the light theme the ink is dark and the second object a deeper blue
+# (#49): the colours live in views/theme.py and are asked for at paint time.
 SIZE = 24
 
 
@@ -47,7 +47,7 @@ def _tip(p: QPainter, x: float, y: float, ang: float, size: float = 4.5,
         QPointF(x + size * math.cos(right), y + size * math.sin(right)),
     ])
     p.save()
-    colour = color or _ACTION
+    colour = color or _ink("icon_accent")
     p.setPen(QPen(colour, 1.0))
     p.setBrush(QBrush(colour))
     p.drawPolygon(poly)
@@ -57,7 +57,7 @@ def _tip(p: QPainter, x: float, y: float, ang: float, size: float = 4.5,
 def _shaft(p: QPainter, x0: float, y0: float, x1: float, y1: float,
            color: QColor | None = None) -> None:
     """An arrow from (x0,y0) to (x1,y1), head at the far end."""
-    colour = color or _ACTION
+    colour = color or _ink("icon_accent")
     p.save()
     _pen(p, colour, 1.3)
     p.drawLine(QPointF(x0, y0), QPointF(x1, y1))
@@ -70,7 +70,7 @@ def _canvas() -> tuple[QPixmap, QPainter]:
     pm.fill(Qt.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing)
-    pen = QPen(_STROKE, 1.4)
+    pen = QPen(_ink("icon"), 1.4)
     pen.setCapStyle(Qt.RoundCap)
     p.setPen(pen)
     return pm, p
@@ -78,8 +78,8 @@ def _canvas() -> tuple[QPixmap, QPainter]:
 
 def _node(p: QPainter, x: float, y: float) -> None:
     p.save()
-    p.setPen(QPen(_ACCENT, 1.0))
-    p.setBrush(QBrush(_ACCENT))
+    p.setPen(QPen(_ink("icon_accent"), 1.0))
+    p.setBrush(QBrush(_ink("icon_accent")))
     p.drawRect(QRectF(x - 1.4, y - 1.4, 2.8, 2.8))
     p.restore()
 
@@ -150,7 +150,7 @@ def _point():
     pm, p = _canvas()
     p.drawLine(12, 6, 12, 18)
     p.drawLine(6, 12, 18, 12)
-    p.setBrush(QBrush(_STROKE))
+    p.setBrush(QBrush(_ink("icon")))
     p.drawEllipse(QPointF(12, 12), 1.6, 1.6)
     p.end()
     return pm
@@ -176,7 +176,7 @@ def _mtext():
     f.setBold(True)
     p.setFont(f)
     p.drawText(QRectF(2, 1, SIZE, SIZE), Qt.AlignLeft | Qt.AlignVCenter, "A")
-    p.setPen(QPen(_STROKE, 1.0))
+    p.setPen(QPen(_ink("icon"), 1.0))
     for y in (14, 18, 22):
         p.drawLine(4, y, 20, y)
     p.end()
@@ -196,16 +196,16 @@ def _arrow(p: QPainter, x: float, y: float, ang: float) -> None:
 def _erase():
     """AutoCAD's eraser: a tilted rubber with its red tip on a blue line."""
     pm, p = _canvas()
-    _pen(p, _ACCENT, 1.4)
+    _pen(p, _ink("icon_accent"), 1.4)
     p.drawLine(3, 21, 19, 21)                       # the line being erased
     p.save()
     p.translate(12, 11)
     p.rotate(-45)
-    _pen(p, _STROKE, 1.1)
-    p.setBrush(QBrush(_RUBBER))                     # the body, tapered
+    _pen(p, _ink("icon"), 1.1)
+    p.setBrush(QBrush(_ink("icon_rubber")))                     # the body, tapered
     p.drawPolygon(QPolygonF([QPointF(-3.4, -10), QPointF(3.4, -10),
                              QPointF(3.4, 3), QPointF(-3.4, 3)]))
-    p.setBrush(QBrush(_RUBBER_TIP))                 # and the rubber tip
+    p.setBrush(QBrush(_ink("icon_rubber_tip")))                 # and the rubber tip
     p.drawPolygon(QPolygonF([QPointF(-3.4, 3), QPointF(3.4, 3),
                              QPointF(2.2, 8), QPointF(-2.2, 8)]))
     p.restore()
@@ -216,11 +216,11 @@ def _erase():
 def _move():
     """Just the four-way arrow — AutoCAD draws no object here."""
     pm, p = _canvas()
-    _pen(p, _STROKE, 1.3)
+    _pen(p, _ink("icon"), 1.3)
     p.drawLine(12, 5, 12, 19)
     p.drawLine(5, 12, 19, 12)
     for x, y, ang in ((12, 3, -90), (12, 21, 90), (3, 12, 180), (21, 12, 0)):
-        _tip(p, x, y, ang, 4.0, _STROKE)
+        _tip(p, x, y, ang, 4.0, _ink("icon"))
     p.end()
     return pm
 
@@ -228,12 +228,12 @@ def _move():
 def _copy():
     """The source above with its arrow, the copies below in blue."""
     pm, p = _canvas()
-    _pen(p, _STROKE, 1.3)
+    _pen(p, _ink("icon"), 1.3)
     p.drawEllipse(QPointF(7, 7), 3.6, 3.6)          # the object
     p.drawLine(11, 5, 17, 5)                        # and where it goes
-    _tip(p, 17, 8.5, 90, 3.6, _STROKE)
+    _tip(p, 17, 8.5, 90, 3.6, _ink("icon"))
     p.drawLine(17, 5, 17, 7)
-    _pen(p, _ACCENT, 1.3)
+    _pen(p, _ink("icon_accent"), 1.3)
     p.drawEllipse(QPointF(9, 17), 4.0, 4.0)         # the copies
     p.drawEllipse(QPointF(16, 17), 4.0, 4.0)
     p.end()
@@ -243,9 +243,9 @@ def _copy():
 def _rotate():
     """An open circular arrow, nothing else."""
     pm, p = _canvas()
-    _pen(p, _STROKE, 1.5)
+    _pen(p, _ink("icon"), 1.5)
     p.drawArc(QRectF(4, 5, 16, 16), -40 * 16, 305 * 16)
-    _tip(p, 20.1, 8.2, -5, 4.8, _STROKE)
+    _tip(p, 20.1, 8.2, -5, 4.8, _ink("icon"))
     p.end()
     return pm
 
@@ -253,9 +253,9 @@ def _rotate():
 def _mirror():
     """A shape and its reflection: the twin is the blue one."""
     pm, p = _canvas()
-    _pen(p, _STROKE, 1.3)
+    _pen(p, _ink("icon"), 1.3)
     p.drawPolygon(QPolygonF([QPointF(11, 4), QPointF(11, 19), QPointF(4, 19)]))
-    _pen(p, _ACCENT, 1.3)
+    _pen(p, _ink("icon_accent"), 1.3)
     p.drawPolygon(QPolygonF([QPointF(13, 4), QPointF(13, 19), QPointF(20, 19)]))
     p.end()
     return pm
@@ -264,9 +264,9 @@ def _mirror():
 def _scale():
     """The big outline in white, what it scales to in blue."""
     pm, p = _canvas()
-    _pen(p, _STROKE, 1.3)
+    _pen(p, _ink("icon"), 1.3)
     p.drawRect(QRectF(4, 4, 16, 16))
-    _pen(p, _ACCENT, 1.3)
+    _pen(p, _ink("icon_accent"), 1.3)
     p.drawRect(QRectF(4, 12, 8, 8))
     p.end()
     return pm
@@ -275,9 +275,9 @@ def _scale():
 def _trim():
     """Scissors cutting a line — AutoCAD's own glyph for TRIM."""
     pm, p = _canvas()
-    _pen(p, _STROKE, 1.2, Qt.DashLine)
+    _pen(p, _ink("icon"), 1.2, Qt.DashLine)
     p.drawLine(6, 4, 20, 4)                         # the line being cut
-    _pen(p, _STROKE, 1.3)
+    _pen(p, _ink("icon"), 1.3)
     p.drawLine(9, 6, 16, 16)                        # the blades
     p.drawLine(16, 6, 9, 16)
     p.drawEllipse(QPointF(8.5, 18), 2.4, 2.4)       # the handles
@@ -289,11 +289,11 @@ def _trim():
 def _extend():
     """An arrow reaching the boundary it stops at."""
     pm, p = _canvas()
-    _pen(p, _ACCENT, 1.3)
+    _pen(p, _ink("icon_accent"), 1.3)
     p.drawLine(19, 4, 19, 20)                       # the boundary
-    _pen(p, _STROKE, 1.3)
+    _pen(p, _ink("icon"), 1.3)
     p.drawLine(4, 12, 16, 12)
-    _tip(p, 18, 12, 0, 4.2, _STROKE)
+    _tip(p, 18, 12, 0, 4.2, _ink("icon"))
     p.end()
     return pm
 
@@ -301,11 +301,11 @@ def _extend():
 def _fillet():
     """The rounded corner, with the stub of the corner it replaced."""
     pm, p = _canvas()
-    _pen(p, _STROKE, 1.4)
+    _pen(p, _ink("icon"), 1.4)
     p.drawArc(QRectF(6, 5, 16, 16), 90 * 16, 90 * 16)
     p.drawLine(6, 13, 6, 20)
     p.drawLine(14, 5, 20, 5)
-    _pen(p, _ACCENT, 1.2)
+    _pen(p, _ink("icon_accent"), 1.2)
     p.drawLine(16, 8, 20, 8)                        # the trimmed corner
     p.end()
     return pm
@@ -314,11 +314,11 @@ def _fillet():
 def _chamfer():
     """Same idea as the fillet, cut straight."""
     pm, p = _canvas()
-    _pen(p, _STROKE, 1.4)
+    _pen(p, _ink("icon"), 1.4)
     p.drawLine(6, 20, 6, 12)
     p.drawLine(6, 12, 14, 5)                        # the bevel
     p.drawLine(14, 5, 20, 5)
-    _pen(p, _ACCENT, 1.2)
+    _pen(p, _ink("icon_accent"), 1.2)
     p.drawLine(16, 8, 20, 8)
     p.end()
     return pm
@@ -330,7 +330,7 @@ def _array():
     for row in range(2):
         for col in range(2):
             # The original is the first one; the rest are its copies.
-            _pen(p, _STROKE if (row, col) == (0, 0) else _ACCENT, 1.3)
+            _pen(p, _ink("icon") if (row, col) == (0, 0) else _ink("icon_accent"), 1.3)
             p.drawRect(QRectF(4 + col * 9, 4 + row * 9, 7, 7))
     p.end()
     return pm
@@ -339,13 +339,13 @@ def _array():
 def _stretch():
     """A shape with one side pulled out of true, and the arrow that did it."""
     pm, p = _canvas()
-    _pen(p, _STROKE, 1.3)
+    _pen(p, _ink("icon"), 1.3)
     p.drawPolyline(QPolygonF([QPointF(*xy) for xy in
                               ((5, 20), (5, 4), (15, 4), (19, 20))]))
-    _pen(p, _ACCENT, 1.3)
+    _pen(p, _ink("icon_accent"), 1.3)
     p.drawLine(5, 20, 19, 20)                       # the edge that moved
     p.drawLine(12, 16, 17, 16)
-    _tip(p, 19, 16, 0, 3.6, _ACCENT)
+    _tip(p, 19, 16, 0, 3.6, _ink("icon_accent"))
     p.end()
     return pm
 
@@ -353,10 +353,10 @@ def _stretch():
 def _offset():
     """Nested parallels — the offset copy inside, in blue."""
     pm, p = _canvas()
-    _pen(p, _STROKE, 1.3)
+    _pen(p, _ink("icon"), 1.3)
     p.drawPolyline(QPolygonF([QPointF(*xy) for xy in
                               ((19, 4), (5, 4), (5, 20), (19, 20))]))
-    _pen(p, _ACCENT, 1.3)
+    _pen(p, _ink("icon_accent"), 1.3)
     p.drawPolyline(QPolygonF([QPointF(*xy) for xy in
                               ((19, 9), (10, 9), (10, 15), (19, 15))]))
     p.end()
@@ -366,10 +366,10 @@ def _offset():
 def _explode():
     """A block whose pieces have come apart."""
     pm, p = _canvas()
-    _pen(p, _STROKE, 1.3)
+    _pen(p, _ink("icon"), 1.3)
     p.drawRect(QRectF(3, 3, 8, 8))
     p.drawRect(QRectF(3, 13, 8, 8))
-    _pen(p, _ACCENT, 1.3)
+    _pen(p, _ink("icon_accent"), 1.3)
     p.drawRect(QRectF(13, 3, 8, 8))
     p.drawRect(QRectF(13, 13, 8, 8))
     p.end()
@@ -379,11 +379,11 @@ def _explode():
 def _break():
     """One object, now two, with the gap between them."""
     pm, p = _canvas()
-    _pen(p, _STROKE, 1.4)
+    _pen(p, _ink("icon"), 1.4)
     p.drawLine(3, 12, 9, 12)
-    _pen(p, _ACCENT, 1.4)
+    _pen(p, _ink("icon_accent"), 1.4)
     p.drawLine(15, 12, 21, 12)
-    _pen(p, _STROKE, 1.1)
+    _pen(p, _ink("icon"), 1.1)
     p.drawLine(9, 7, 9, 17)                         # where it was cut
     p.drawLine(15, 7, 15, 17)
     p.end()
@@ -393,14 +393,14 @@ def _break():
 def _join():
     """Two pieces below, the single object they become above."""
     pm, p = _canvas()
-    _pen(p, _STROKE, 1.4)
+    _pen(p, _ink("icon"), 1.4)
     p.drawLine(3, 17, 10, 17)
     p.drawLine(14, 17, 21, 17)
-    _pen(p, _ACCENT, 1.4)
+    _pen(p, _ink("icon_accent"), 1.4)
     p.drawLine(3, 8, 21, 8)
-    _pen(p, _STROKE, 1.1)
+    _pen(p, _ink("icon"), 1.1)
     p.drawLine(12, 15, 12, 10)
-    _tip(p, 12, 8.5, -90, 3.4, _STROKE)
+    _tip(p, 12, 8.5, -90, 3.4, _ink("icon"))
     p.end()
     return pm
 
@@ -408,17 +408,17 @@ def _join():
 def _matchprop():
     """The brush that carries one object's look onto another."""
     pm, p = _canvas()
-    _pen(p, _STROKE, 1.3)
+    _pen(p, _ink("icon"), 1.3)
     p.drawRect(QRectF(2, 14, 7, 7))                 # the source
-    _pen(p, _ACCENT, 1.3)
+    _pen(p, _ink("icon_accent"), 1.3)
     p.drawRect(QRectF(15, 14, 7, 7))                # the destination
     p.save()
     p.translate(12, 8)
     p.rotate(30)
-    _pen(p, _STROKE, 1.2)
-    p.setBrush(QBrush(_RUBBER))
+    _pen(p, _ink("icon"), 1.2)
+    p.setBrush(QBrush(_ink("icon_rubber")))
     p.drawRect(QRectF(-3, -8, 6, 8))                # the handle
-    p.setBrush(QBrush(_ACCENT))
+    p.setBrush(QBrush(_ink("icon_accent")))
     p.drawRect(QRectF(-3, 0, 6, 4))                 # the bristles
     p.restore()
     p.end()
@@ -428,16 +428,16 @@ def _matchprop():
 def _pedit():
     """A polyline with its vertices, one of them picked up."""
     pm, p = _canvas()
-    _pen(p, _STROKE, 1.3)
+    _pen(p, _ink("icon"), 1.3)
     p.drawPolyline(QPolygonF([QPointF(*xy) for xy in
                               ((3, 18), (9, 8), (15, 15), (21, 5))]))
     p.save()
-    p.setPen(QPen(_STROKE, 1.0))
+    p.setPen(QPen(_ink("icon"), 1.0))
     p.setBrush(Qt.NoBrush)
     for x, y in ((3, 18), (15, 15), (21, 5)):
         p.drawRect(QRectF(x - 1.8, y - 1.8, 3.6, 3.6))
-    p.setPen(QPen(_ACCENT, 1.0))
-    p.setBrush(QBrush(_ACCENT))
+    p.setPen(QPen(_ink("icon_accent"), 1.0))
+    p.setBrush(QBrush(_ink("icon_accent")))
     p.drawRect(QRectF(9 - 2.1, 8 - 2.1, 4.2, 4.2))  # the one being edited
     p.restore()
     p.end()
@@ -448,7 +448,7 @@ def _hatch():
     pm, p = _canvas()
     p.drawRect(QRectF(4, 4, 16, 16))                 # the boundary
     p.save()
-    p.setPen(QPen(_ACCENT, 1.2))
+    p.setPen(QPen(_ink("icon_accent"), 1.2))
     for i in range(4):                               # ANSI31-style diagonals
         offset = 4 + i * 4
         p.drawLine(QPointF(4, 4 + offset), QPointF(4 + offset, 4))
@@ -497,7 +497,7 @@ def _measure():
     pm, p = _canvas()
     p.drawLine(3, 12, 21, 12)
     p.save()
-    p.setPen(QPen(_ACCENT, 1.2))
+    p.setPen(QPen(_ink("icon_accent"), 1.2))
     for x in (8, 13):                                # fixed step, remainder
         p.drawLine(QPointF(x, 9), QPointF(x, 15))
     p.restore()
@@ -516,7 +516,7 @@ def _spline():
     path.quadTo(18, 7.5, 20, 5)
     p.drawPath(path)
     p.save()
-    p.setPen(QPen(_ACCENT, 1.2))
+    p.setPen(QPen(_ink("icon_accent"), 1.2))
     for x, y in ((4, 19), (11, 14.6), (20, 5)):
         p.drawRect(QRectF(x - 1.4, y - 1.4, 2.8, 2.8))
     p.restore()
@@ -579,7 +579,7 @@ def _open():
     p.drawLine(11, 9, 18, 9)
     p.drawLine(18, 9, 18, 12)
     p.save()
-    p.setPen(QPen(_ACCENT, 1.4))                     # open front flap
+    p.setPen(QPen(_ink("icon_accent"), 1.4))                     # open front flap
     p.drawLine(3, 19, 7, 12)
     p.drawLine(7, 12, 21, 12)
     p.drawLine(21, 12, 17, 19)
@@ -605,7 +605,7 @@ def _save():
     p.drawRect(QRectF(9, 4, 7, 5))                   # shutter
     p.drawRect(QRectF(7, 13, 10, 7))                 # label
     p.save()
-    p.setPen(QPen(_ACCENT, 1.2))
+    p.setPen(QPen(_ink("icon_accent"), 1.2))
     p.drawLine(9, 16, 15, 16)                        # a written line
     p.restore()
     p.end()
@@ -617,7 +617,7 @@ def _zoom_previous():
     pm, p = _canvas()
     _magnifier(p)
     p.save()
-    p.setPen(QPen(_ACCENT, 1.4))
+    p.setPen(QPen(_ink("icon_accent"), 1.4))
     p.drawLine(13, 10, 7, 10)                        # arrow back
     p.drawLine(7, 10, 10, 7)
     p.drawLine(7, 10, 10, 13)
@@ -633,7 +633,7 @@ def _plotprint():
     p.drawLine(8, 4, 16, 4)
     p.drawLine(16, 4, 16, 9)
     p.save()
-    p.setPen(QPen(_ACCENT, 1.4))
+    p.setPen(QPen(_ink("icon_accent"), 1.4))
     p.drawLine(8, 17, 8, 21)                         # sheet out
     p.drawLine(8, 21, 16, 21)
     p.drawLine(16, 21, 16, 17)
@@ -674,7 +674,7 @@ def _copyclip():
     pm, p = _canvas()
     _sheet(p, 4, 6, 10, 14, 3)
     p.save()
-    p.setPen(QPen(_ACCENT, 1.4))
+    p.setPen(QPen(_ink("icon_accent"), 1.4))
     _sheet(p, 10, 3, 10, 14, 3)
     p.restore()
     p.end()
@@ -686,7 +686,7 @@ def _pasteclip():
     p.drawRect(QRectF(4, 4, 14, 17))                 # clipboard
     p.drawRect(QRectF(8, 2, 6, 4))                   # clip
     p.save()
-    p.setPen(QPen(_ACCENT, 1.4))
+    p.setPen(QPen(_ink("icon_accent"), 1.4))
     _sheet(p, 10, 9, 10, 12, 3)                      # the pasted sheet
     p.restore()
     p.end()
@@ -702,7 +702,7 @@ def _zoom_extents():
     pm, p = _canvas()
     _magnifier(p)
     p.save()
-    p.setPen(QPen(_ACCENT, 1.2))
+    p.setPen(QPen(_ink("icon_accent"), 1.2))
     for dx, dy in ((-3, 0), (3, 0), (0, -3), (0, 3)):    # outward arrows
         p.drawLine(QPointF(10, 10), QPointF(10 + dx, 10 + dy))
     p.restore()
@@ -714,7 +714,7 @@ def _zoom_window():
     pm, p = _canvas()
     _magnifier(p)
     p.save()
-    p.setPen(QPen(_ACCENT, 1.2))
+    p.setPen(QPen(_ink("icon_accent"), 1.2))
     p.drawRect(QRectF(7, 7, 6, 6))
     p.restore()
     p.end()
@@ -781,7 +781,7 @@ def draw_hand(p: QPainter, closed: bool, ink: QColor, fill=None,
 def _pan():
     # AutoCAD's open hand, in outline like the rest of the set
     pm, p = _canvas()
-    draw_hand(p, closed=False, ink=_STROKE)
+    draw_hand(p, closed=False, ink=_ink("icon"))
     p.end()
     return pm
 
@@ -790,7 +790,7 @@ def _chevron(pointing_right: bool):
     # The sidebar handle's chevron: it points the way the sidebar will go
     # (right folds it away, left brings it back), as in IngeTrazo.
     pm, p = _canvas()
-    pen = QPen(_STROKE, 3.0)
+    pen = QPen(_ink("icon"), 3.0)
     pen.setCapStyle(Qt.RoundCap)
     pen.setJoinStyle(Qt.RoundJoin)
     p.setPen(pen)
@@ -815,7 +815,7 @@ def _layers():
     for i, y in enumerate((6, 11, 16)):
         if i == 1:
             p.save()
-            p.setPen(QPen(_ACCENT, 1.4))
+            p.setPen(QPen(_ink("icon_accent"), 1.4))
         poly = QPolygonF([QPointF(12, y - 3), QPointF(21, y + 1),
                           QPointF(12, y + 5), QPointF(3, y + 1)])
         p.drawPolygon(poly)
@@ -847,7 +847,7 @@ def _textstyle():
     f.setItalic(True)
     p.setFont(f)
     p.save()
-    p.setPen(QPen(_ACCENT, 1.2))
+    p.setPen(QPen(_ink("icon_accent"), 1.2))
     p.drawText(QRectF(11, 4, 12, 18), Qt.AlignCenter, "A")
     p.restore()
     p.end()
@@ -860,7 +860,7 @@ def _block():
     p.drawLine(QPointF(7, 14), QPointF(13, 14))
     p.drawLine(QPointF(10, 11), QPointF(10, 17))
     p.save()
-    p.setPen(QPen(_ACCENT, 1.4))                     # "create": plus badge
+    p.setPen(QPen(_ink("icon_accent"), 1.4))                     # "create": plus badge
     p.drawLine(QPointF(19, 4), QPointF(19, 10))
     p.drawLine(QPointF(16, 7), QPointF(22, 7))
     p.restore()
@@ -880,7 +880,7 @@ def _dim_arrows(p: QPainter, x1: float, x2: float, y: float) -> None:
 def _dimlinear():
     pm, p = _canvas()
     p.save()
-    p.setPen(QPen(_ACCENT, 1.4))
+    p.setPen(QPen(_ink("icon_accent"), 1.4))
     p.drawLine(4, 6, 20, 6)                          # the measured edge
     p.restore()
     p.drawLine(4, 8, 4, 20)                          # extension lines
@@ -893,7 +893,7 @@ def _dimlinear():
 def _dimaligned():
     pm, p = _canvas()
     p.save()
-    p.setPen(QPen(_ACCENT, 1.4))
+    p.setPen(QPen(_ink("icon_accent"), 1.4))
     p.drawLine(3, 12, 15, 3)                         # slanted edge
     p.restore()
     p.drawLine(3, 12, 9, 20)                         # extension lines
@@ -908,7 +908,7 @@ def _dimaligned():
 def _dimangular():
     pm, p = _canvas()
     p.save()
-    p.setPen(QPen(_ACCENT, 1.4))
+    p.setPen(QPen(_ink("icon_accent"), 1.4))
     p.drawLine(4, 20, 20, 20)                        # the two legs
     p.drawLine(4, 20, 16, 6)
     p.restore()
@@ -920,7 +920,7 @@ def _dimangular():
 def _dimarc():
     pm, p = _canvas()
     p.save()
-    p.setPen(QPen(_ACCENT, 1.4))
+    p.setPen(QPen(_ink("icon_accent"), 1.4))
     p.drawArc(QRectF(5, 8, 14, 14), 20 * 16, 140 * 16)   # the arc
     p.restore()
     p.drawArc(QRectF(2, 3, 20, 20), 25 * 16, 130 * 16)   # dimension arc
@@ -942,7 +942,7 @@ def _dimordinate():
 def _dimradius():
     pm, p = _canvas()
     p.save()
-    p.setPen(QPen(_ACCENT, 1.4))
+    p.setPen(QPen(_ink("icon_accent"), 1.4))
     p.drawEllipse(QPointF(10, 14), 8, 8)
     p.restore()
     p.drawLine(QPointF(10, 14), QPointF(21, 4))      # radius leader
@@ -954,7 +954,7 @@ def _dimradius():
 def _dimdiameter():
     pm, p = _canvas()
     p.save()
-    p.setPen(QPen(_ACCENT, 1.4))
+    p.setPen(QPen(_ink("icon_accent"), 1.4))
     p.drawEllipse(QPointF(12, 12), 8, 8)
     p.restore()
     p.drawLine(QPointF(4, 20), QPointF(20, 4))       # through-diameter
@@ -989,7 +989,7 @@ def _dimcontinue():
 def _dimcenter():
     pm, p = _canvas()
     p.save()
-    p.setPen(QPen(_ACCENT, 1.4))
+    p.setPen(QPen(_ink("icon_accent"), 1.4))
     p.drawEllipse(QPointF(12, 12), 8, 8)
     p.restore()
     p.drawLine(9, 12, 15, 12)                        # the center mark
@@ -1013,7 +1013,7 @@ def _dimtedit():
     f.setBold(True)
     p.setFont(f)
     p.save()
-    p.setPen(QPen(_ACCENT, 1.2))
+    p.setPen(QPen(_ink("icon_accent"), 1.2))
     p.drawText(QRectF(6, 1, 12, 12), Qt.AlignCenter, "A")
     p.restore()
     p.end()
@@ -1026,7 +1026,7 @@ def _dimstyle():
     p.drawLine(21, 6, 21, 18)
     _dim_arrows(p, 3, 21, 14)
     p.save()
-    p.setPen(QPen(_ACCENT, 1.6))                     # the styling brush
+    p.setPen(QPen(_ink("icon_accent"), 1.6))                     # the styling brush
     p.drawLine(QPointF(14, 21), QPointF(21, 14))
     p.drawLine(QPointF(13, 22), QPointF(15, 20))
     p.restore()
@@ -1040,7 +1040,7 @@ def _mview():
     pm, p = _canvas()
     p.drawRect(QRectF(3, 4, 18, 16))                 # the sheet
     p.save()
-    p.setPen(QPen(_ACCENT, 1.4))
+    p.setPen(QPen(_ink("icon_accent"), 1.4))
     p.drawRect(QRectF(7, 8, 10, 8))                  # the floating viewport
     p.restore()
     p.end()
@@ -1051,7 +1051,7 @@ def _vplock():
     pm, p = _canvas()
     p.drawRect(QRectF(3, 6, 11, 11))                 # the viewport
     p.save()
-    p.setPen(QPen(_ACCENT, 1.4))
+    p.setPen(QPen(_ink("icon_accent"), 1.4))
     p.drawRect(QRectF(13, 13, 8, 7))                 # padlock body
     p.drawArc(QRectF(14.5, 9, 5, 7), 0, 180 * 16)    # shackle
     p.restore()
@@ -1063,7 +1063,7 @@ def _pagesetup():
     pm, p = _canvas()
     p.drawRect(QRectF(5, 3, 14, 18))                 # the sheet
     p.save()
-    pen = QPen(_ACCENT, 1.1)
+    pen = QPen(_ink("icon_accent"), 1.1)
     pen.setStyle(Qt.DashLine)
     p.setPen(pen)
     p.drawRect(QRectF(7.5, 5.5, 9, 13))              # printable margin
@@ -1076,7 +1076,7 @@ def _layout():
     pm, p = _canvas()
     p.drawRect(QRectF(3, 3, 18, 13))                 # the sheet
     p.save()
-    p.setPen(QPen(_ACCENT, 1.4))
+    p.setPen(QPen(_ink("icon_accent"), 1.4))
     p.drawRect(QRectF(4, 18, 6, 4))                  # the layout tabs
     p.drawRect(QRectF(12, 18, 6, 4))
     p.restore()
@@ -1122,7 +1122,7 @@ _PAINTERS = {
 
 def command_icon(name: str) -> QIcon:
     painter = _PAINTERS.get(name)
-    return QIcon(painter()) if painter else QIcon()
+    return theme.themed_icon(("command", name), painter) if painter else QIcon()
 
 
 # -- Layers panel states (#100) -------------------------------------------------
@@ -1130,19 +1130,14 @@ def command_icon(name: str) -> QIcon:
 # a machine without a desktop's fonts drew empty boxes in their place. The
 # two padlocks also looked alike at 11 px (GeoCad's review). Painted here,
 # each pair differs in shape AND colour.
-_LAMP = QColor(0xF2, 0xC9, 0x4C)
-_DIM = QColor(0x6B, 0x6B, 0x72)
-_DIM_FILL = QColor(0x3A, 0x3A, 0x40)
-_ICE = QColor(0x8F, 0xC8, 0xF0)
-_NO = QColor(0xD8, 0x6B, 0x62)
 
 
 def _bulb(on: bool):
     pm, p = _canvas()
-    p.setPen(QPen(_LAMP if on else _DIM, 1.4))
-    p.setBrush(QBrush(_LAMP if on else _DIM_FILL))
+    p.setPen(QPen(_ink("icon_lamp") if on else _ink("icon_dim"), 1.4))
+    p.setBrush(QBrush(_ink("icon_lamp") if on else _ink("icon_dim_fill")))
     p.drawEllipse(QPointF(12, 10), 6.5, 6.5)          # the glass
-    p.setBrush(QBrush(_STROKE if on else _DIM))
+    p.setBrush(QBrush(_ink("icon") if on else _ink("icon_dim")))
     p.setPen(Qt.NoPen)
     p.drawRect(QRectF(9, 16.5, 6, 4.5))               # the screw base
     p.end()
@@ -1151,12 +1146,12 @@ def _bulb(on: bool):
 
 def _sun():
     pm, p = _canvas()
-    _pen(p, _LAMP, 1.6)
+    _pen(p, _ink("icon_lamp"), 1.6)
     for k in range(8):
         a = math.radians(45 * k)
         p.drawLine(QPointF(12 + 6.5 * math.cos(a), 12 + 6.5 * math.sin(a)),
                    QPointF(12 + 9.5 * math.cos(a), 12 + 9.5 * math.sin(a)))
-    p.setBrush(QBrush(_LAMP))
+    p.setBrush(QBrush(_ink("icon_lamp")))
     p.drawEllipse(QPointF(12, 12), 4.2, 4.2)
     p.end()
     return pm
@@ -1164,7 +1159,7 @@ def _sun():
 
 def _snowflake():
     pm, p = _canvas()
-    _pen(p, _ICE, 1.6)
+    _pen(p, _ink("icon_ice"), 1.6)
     for k in range(3):
         a = math.radians(90 + 60 * k)
         dx, dy = 9 * math.cos(a), 9 * math.sin(a)
@@ -1181,7 +1176,7 @@ def _snowflake():
 
 def _padlock(locked: bool):
     pm, p = _canvas()
-    colour = _LAMP if locked else _STROKE
+    colour = _ink("icon_lamp") if locked else _ink("icon")
     _pen(p, colour, 2.0)
     p.setBrush(Qt.NoBrush)
     shackle = QPainterPath()
@@ -1205,12 +1200,12 @@ def _padlock(locked: bool):
 
 def _printer(plots: bool):
     pm, p = _canvas()
-    _pen(p, _STROKE if plots else _DIM, 1.4)
+    _pen(p, _ink("icon") if plots else _ink("icon_dim"), 1.4)
     p.drawRect(QRectF(7, 3, 10, 6))                   # paper in
     p.drawRoundedRect(QRectF(3, 9, 18, 8), 1.5, 1.5)  # the body
     p.drawRect(QRectF(7, 14, 10, 7))                  # paper out
     if not plots:
-        _pen(p, _NO, 2.2)
+        _pen(p, _ink("icon_no"), 2.2)
         p.drawLine(QPointF(4, 21), QPointF(20, 3))
     p.end()
     return pm
@@ -1222,7 +1217,6 @@ _LAYER_STATES = {
     ("lock", False): lambda: _padlock(False), ("lock", True): lambda: _padlock(True),
     ("plot", True): lambda: _printer(True), ("plot", False): lambda: _printer(False),
 }
-_layer_state_cache: dict = {}
 
 
 def layer_state_icon(kind: str, state: bool) -> QIcon:
@@ -1230,7 +1224,4 @@ def layer_state_icon(kind: str, state: bool) -> QIcon:
     (sun, or snowflake when frozen), ``lock`` (padlock, closed when True),
     ``plot`` (printer, struck out when False)."""
     key = (kind, bool(state))
-    icon = _layer_state_cache.get(key)
-    if icon is None:
-        icon = _layer_state_cache[key] = QIcon(_LAYER_STATES[key]())
-    return icon
+    return theme.themed_icon(("layer", *key), _LAYER_STATES[key])

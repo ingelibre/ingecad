@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
 
 from core import styles as style_ops
 from core.i18n import tr
+from views import theme
 
 _PREVIEW_BG = QColor(33, 34, 38)
 
@@ -391,7 +392,7 @@ class DimStyleEditorDialog(QDialog):
         side.addWidget(QLabel(tr("Preview")))
         self.preview = QLabel(self)
         self.preview.setFixedSize(300, 190)
-        self.preview.setStyleSheet("border: 1px solid #444;")
+        theme.style(self.preview, "border: 1px solid @frame;")
         side.addWidget(self.preview)
         side.addStretch(1)
         body.addLayout(side)
@@ -823,7 +824,7 @@ class DimStyleManagerDialog(QDialog):
         mid.addWidget(self.preview_label)
         self.preview = QLabel(self)
         self.preview.setFixedSize(300, 190)
-        self.preview.setStyleSheet("border: 1px solid #444;")
+        theme.style(self.preview, "border: 1px solid @frame;")
         mid.addWidget(self.preview)
         mid.addWidget(QLabel(tr("Description")))
         # A read-only text box, not a wrapped label: a label's height depends
@@ -833,8 +834,9 @@ class DimStyleManagerDialog(QDialog):
         self.description = QTextEdit(self)
         self.description.setReadOnly(True)
         self.description.setFixedHeight(96)
-        self.description.setStyleSheet(
-            "border: 1px solid #444; padding: 3px; color: #c8c8c8;")
+        theme.style(
+            self.description,
+            "border: 1px solid @frame; padding: 3px; color: @text_side;")
         mid.addWidget(self.description)
         mid.addStretch(1)
         body.addLayout(mid, 1)

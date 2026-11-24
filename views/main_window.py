@@ -34,6 +34,7 @@ from core.commands import History
 from core.document import Document, DocumentError
 from core.i18n import tr
 from views import file_dialogs
+from views import theme
 from views.command_line import CommandLine
 from views.document_tabs import DocumentTabsMixin
 from views.title_bar import TitleBar
@@ -1878,8 +1879,6 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
     def _fill_plugin_menu(self, menu, items, keep: list) -> None:
         """Build a plugin's menu entries; every submenu goes into ``keep``
         so it outlives this call (see the ownership note in _build_menus)."""
-        from PySide6.QtGui import QIcon
-
         from core.plugins import SEPARATOR, Submenu
         from views.icons import command_icon
 
@@ -1892,7 +1891,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
                 self._fill_plugin_menu(sub, entry.items, keep)
             else:
                 act = QAction(tr(entry.label), self)
-                act.setIcon(QIcon(str(entry.icon)) if entry.icon
+                act.setIcon(theme.file_icon(entry.icon) if entry.icon
                             else command_icon(entry.command))
                 act.triggered.connect(
                     lambda _=False, n=entry.command: self._invoke_command(n))
@@ -2042,7 +2041,6 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         self._plugin_bars[spec.id] = bars
 
     def _plugin_bar(self, plugin_id, name, title, items):
-        from PySide6.QtGui import QIcon
         from PySide6.QtWidgets import QToolBar
 
         from core.plugins import SEPARATOR
@@ -2055,7 +2053,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
             if entry == SEPARATOR:          # as in a plugin's menu
                 bar.addSeparator()
                 continue
-            icon = QIcon(str(entry.icon)) if entry.icon else command_icon(entry.command)
+            icon = theme.file_icon(entry.icon) if entry.icon else command_icon(entry.command)
             act = QAction(icon, tr(entry.label), self)
             act.setToolTip(f"{tr(entry.label)} ({entry.command})")
             act.setProperty("plugin_key", entry.key or entry.command)
@@ -2120,6 +2118,13 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
 
         qt_translations.install(i18n.current_language())   # Qt's own buttons
         self._retranslate(previous)
+
+    def theme_changed(self) -> None:
+        """views.theme's hook: what the panels painted item by item."""
+        for panel in (self._layers_panel, self._properties_panel,
+                      self._xrefs_panel):
+            if panel is not None:
+                panel.refresh()
 
     def _retranslate(self, previous: dict | None = None) -> None:
         name = self.document.name if self.document else tr("Untitled")
@@ -2285,8 +2290,8 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         dlg.resize(680, 420)
         text = QPlainTextEdit(dlg)
         text.setReadOnly(True)
-        text.setStyleSheet("background: #1e1e22; color: #d8d8d8;"
-                           " font-family: monospace;")
+        theme.style(text, "background: @well; color: @text_well;"
+                          " font-family: monospace;")
         text.setPlainText(self.command_line.history.toPlainText())
         scrollbar = text.verticalScrollBar()
         layout = QVBoxLayout(dlg)
@@ -2344,15 +2349,15 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
 
         style = """
         QToolButton { border: 1px solid transparent; padding: 1px 7px;
-            color: #6a6a6a; font-size: 11px; font-weight: bold; }
-        QToolButton:hover { border-color: #4a4a52; }
-        QToolButton:checked { color: #e8e8e8; background: #35424f;
-            border-color: #4a5a6a; border-radius: 2px; }
+            color: @toggle_off; font-size: 11px; font-weight: bold; }
+        QToolButton:hover { border-color: @toggle_hover; }
+        QToolButton:checked { color: @toggle_on; background: @selected;
+            border-color: @toggle_border; border-radius: 2px; }
         """
         # Classic AutoCAD PAPER/MODEL toggle: on a layout tab it flips
         # MSPACE/PSPACE; the Model tab always reads MODEL.
         self._space_btn = QToolButton(self)
-        self._space_btn.setStyleSheet(style)
+        theme.style(self._space_btn, style)
         self._space_btn.setToolTip(
             tr("Toggle paper/model space in the layout (MSPACE/PSPACE)"))
         self._space_btn.setFocusPolicy(Qt.NoFocus)
@@ -2365,7 +2370,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
             b = QToolButton(self)
             b.setText(tr(label))
             b.setCheckable(True)
-            b.setStyleSheet(style)
+            theme.style(b, style)
             b.setToolTip(tr(tip) + (f" ({fkey})" if fkey else ""))
             b.setFocusPolicy(Qt.NoFocus)   # clicks must not steal the canvas
             b.clicked.connect(lambda _=False, k=key: self._toggle_mode(k))
@@ -2379,7 +2384,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
                 # button; the arrow opens it without toggling the snap.
                 arrow = QToolButton(self)
                 arrow.setText("\u25b4")
-                arrow.setStyleSheet(style)
+                theme.style(arrow, style)
                 arrow.setToolTip(tr("Object snap modes"))
                 arrow.setFocusPolicy(Qt.NoFocus)
                 arrow.clicked.connect(self._show_osnap_menu)
@@ -2580,7 +2585,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         self._pick_filter_btn = QToolButton(self)
         self._pick_filter_btn.setText(tr("FILTER"))
         self._pick_filter_btn.setCheckable(True)
-        self._pick_filter_btn.setStyleSheet(style)
+        theme.style(self._pick_filter_btn, style)
         self._pick_filter_btn.setFocusPolicy(Qt.NoFocus)
         self._pick_filter_btn.clicked.connect(
             lambda _=False: self._show_pick_filter())
@@ -2642,7 +2647,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         self._anno_visible_btn = QToolButton(self)
         self._anno_visible_btn.setText("\u25b2\u2217")
         self._anno_visible_btn.setCheckable(True)
-        self._anno_visible_btn.setStyleSheet(style)
+        theme.style(self._anno_visible_btn, style)
         self._anno_visible_btn.setFocusPolicy(Qt.NoFocus)
         self._anno_visible_btn.setToolTip(
             tr("Annotation visibility: show annotative objects of every "
@@ -2654,7 +2659,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         self._anno_auto_btn = QToolButton(self)
         self._anno_auto_btn.setText("\u25b2+")
         self._anno_auto_btn.setCheckable(True)
-        self._anno_auto_btn.setStyleSheet(style)
+        theme.style(self._anno_auto_btn, style)
         self._anno_auto_btn.setFocusPolicy(Qt.NoFocus)
         self._anno_auto_btn.setToolTip(
             tr("Add scales to annotative objects when the annotation scale "
@@ -2677,7 +2682,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         # reach the selected dimensions through a dialog he never found)
         self._anno_add_btn = QToolButton(self)
         self._anno_add_btn.setText("+")
-        self._anno_add_btn.setStyleSheet(style)
+        theme.style(self._anno_add_btn, style)
         self._anno_add_btn.setFocusPolicy(Qt.NoFocus)
         self._anno_add_btn.setToolTip(
             tr("Add the current annotation scale to the selected annotative "
@@ -2991,12 +2996,12 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         self._statusbar_custom_btn.setText("≡")
         # its own look, not the dim unchecked-toggle grey: it is the way to
         # everything the bar hides, so it has to be found (Marco)
-        self._statusbar_custom_btn.setStyleSheet("""
-        QToolButton { color: #e8e8e8; font-size: 17px; font-weight: bold;
-            padding: 0px 8px; border: 1px solid #4a5a6a; border-radius: 3px;
-            background: #2f3a45; }
-        QToolButton:hover { background: #3d5063; border-color: #6a8aa8; }
-        QToolButton:pressed { background: #4a6480; }
+        theme.style(self._statusbar_custom_btn, """
+        QToolButton { color: @toggle_on; font-size: 17px; font-weight: bold;
+            padding: 0px 8px; border: 1px solid @toggle_border; border-radius: 3px;
+            background: @menu_button; }
+        QToolButton:hover { background: @menu_button_hover; border-color: @menu_button_border; }
+        QToolButton:pressed { background: @menu_button_pressed; }
         """)
         self._statusbar_custom_btn.setFocusPolicy(Qt.NoFocus)
         self._statusbar_custom_btn.setToolTip(tr("Customize the status bar"))
@@ -4016,7 +4021,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         from PySide6.QtCore import QSize
         from PySide6.QtWidgets import QToolButton
 
-        from views.icons import _ACCENT, command_icon
+        from views.icons import command_icon
 
         btn = QToolButton(self)
         btn.setObjectName("sidebar_handle")
@@ -4026,10 +4031,11 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         btn.setToolTip(self._act_sidebar.toolTip())
         btn.setCursor(Qt.PointingHandCursor)
         btn.setAutoRaise(True)
-        btn.setStyleSheet(
+        theme.style(
+            btn,
             "QToolButton { background: palette(mid); border: none;"
             " border-radius: 4px; }"
-            f"QToolButton:hover {{ background: {_ACCENT.name()}; }}")
+            "QToolButton:hover { background: @handle_hover; }")
         act = self._act_sidebar
         btn.clicked.connect(lambda: act.setChecked(not act.isChecked()))
         self._sidebar_handle = btn
@@ -6093,11 +6099,11 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         self._refresh_layout_tabs()
 
     _TAB_STYLE = """
-    QToolButton { border: 1px solid #3a3a42; border-bottom: none;
-        padding: 1px 10px; color: #9a9a9a; font-size: 11px;
-        background: #2a2a2e; }
-    QToolButton:hover { color: #d0d0d0; }
-    QToolButton:checked { color: #f0f0f0; background: #35424f;
+    QToolButton { border: 1px solid @tab_border; border-bottom: none;
+        padding: 1px 10px; color: @tab_text; font-size: 11px;
+        background: @tab_bg; }
+    QToolButton:hover { color: @tab_hover; }
+    QToolButton:checked { color: @tab_on; background: @selected;
         font-weight: bold; }
     """
 
@@ -6121,7 +6127,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
             b.setText(tr("Model") if name == "Model" else name)
             b.setCheckable(True)
             b.setChecked(name == self._active_layout)
-            b.setStyleSheet(self._TAB_STYLE)
+            theme.style(b, self._TAB_STYLE)
             # never narrower than its name: a crowded status bar squeezed the
             # first tab down to an elided "..." (Marco's screenshot)
             b.setMinimumWidth(b.sizeHint().width())
@@ -6140,7 +6146,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         more = QToolButton(self._layout_tab_host)
         more.setText("…")
         more.setToolTip(tr("All layouts"))
-        more.setStyleSheet(self._TAB_STYLE)
+        theme.style(more, self._TAB_STYLE)
         more.setFocusPolicy(Qt.NoFocus)
         more.clicked.connect(self._layout_overflow_menu)
         self._layout_tab_bar.addWidget(more)
@@ -6148,7 +6154,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         plus = QToolButton(self._layout_tab_host)
         plus.setText("+")
         plus.setToolTip(tr("New layout"))
-        plus.setStyleSheet(self._TAB_STYLE)
+        theme.style(plus, self._TAB_STYLE)
         plus.setFocusPolicy(Qt.NoFocus)
         plus.clicked.connect(self._new_layout_tab)
         self._layout_tab_bar.addWidget(plus)

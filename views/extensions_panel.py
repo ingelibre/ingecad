@@ -42,6 +42,7 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QFrame, QGridLayout,
 from core import extension_center as center
 from core import i18n
 from core.i18n import tr
+from views import theme
 
 log = logging.getLogger("ingecad.extensions")
 
@@ -91,7 +92,7 @@ _CARD_RULES = {
     " QLabel#ext_license": "font-weight: bold;",
     " QLabel#ext_versions": "font-size: 10px; font-weight: bold;",
     " QLabel#ext_tags": "color: palette(link); font-size: 11px;",
-    " QLabel#ext_note": "color: palette(mid);",
+    " QLabel#ext_note": "color: @card_note;",
     ' QLabel[badge="included"]': f"background: {_BADGES['included'][1]};",
     ' QLabel[badge="reviewed"]': f"background: {_BADGES['reviewed'][1]};",
     ' QLabel[badge="community"]': f"background: {_BADGES['community'][1]};",
@@ -237,7 +238,7 @@ class ExtensionsPanel(QWidget):
         scroll.verticalScrollBar().valueChanged.connect(self._images_timer.start)
         scroll.viewport().installEventFilter(self)     # columns follow width
         self._body = QWidget(scroll)
-        self._body.setStyleSheet(_CARD_STYLE + _SECTION_STYLE)
+        theme.style(self._body, _CARD_STYLE + _SECTION_STYLE)
         self._cards = QVBoxLayout(self._body)
         self._cards.setContentsMargins(2, 2, 2, 12)
         self._cards.setSpacing(8)
@@ -251,7 +252,8 @@ class ExtensionsPanel(QWidget):
             "trust. Reviewed means someone read that exact version."), self)
         warning.setObjectName("ext_warning")
         warning.setWordWrap(True)
-        warning.setStyleSheet(
+        theme.style(
+            warning,
             "QLabel { background: rgba(184, 110, 0, 40); border: 1px solid "
             "#b86e00; border-radius: 4px; padding: 4px; }")
         footer.addWidget(warning, 1)
@@ -460,7 +462,8 @@ class ExtensionsPanel(QWidget):
             button.setCheckable(True)
             button.setChecked(tag == self._tag)
             button.setFocusPolicy(Qt.NoFocus)
-            button.setStyleSheet(
+            theme.style(
+                button,
                 "QToolButton { background: palette(base); color: palette(text);"
                 " border: 1px solid palette(midlight); border-radius: 11px;"
                 " padding: 3px 10px; }"

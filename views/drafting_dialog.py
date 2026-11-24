@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
 
 from core import drafting
 from core.i18n import tr
+from views import theme
 from views.osnap_dialog import OsnapModesPanel
 
 TAB_SNAP_GRID = 0
@@ -103,7 +104,7 @@ class SnapGridPanel(QWidget):
                          "spacing and the major-line frequency are saved in "
                          "the drawing, as AutoCAD does."))
         hint.setWordWrap(True)
-        hint.setStyleSheet("color: #9aa0a6;")
+        theme.style(hint, "color: @note;")
 
         top = QHBoxLayout()
         top.addWidget(self.snap_on)

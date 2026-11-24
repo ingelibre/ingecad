@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (QHBoxLayout, QHeaderView, QMenu, QPushButton,
 
 from core import xrefs
 from core.i18n import tr
+from views import theme
 
 COLUMNS = ("Reference Name", "Status", "Type", "Saved Path")
 
@@ -82,9 +83,9 @@ class XrefsPanel(QWidget):
                 if c == 0:
                     item.setData(Qt.UserRole, (ref.kind, ref.handle or ref.name))
                 if ref.status == "Not found":
-                    item.setForeground(Qt.red)
+                    item.setForeground(theme.color("error"))
                 elif ref.status == "Unloaded":
-                    item.setForeground(Qt.gray)
+                    item.setForeground(theme.color("text_label"))
                 self.table.setItem(r, c, item)
         self._sync_buttons()
 

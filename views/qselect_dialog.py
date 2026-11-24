@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 
 from core import qselect
 from core.i18n import tr
+from views import theme
 
 
 class QuickSelectDialog(QDialog):
@@ -68,7 +69,7 @@ class QuickSelectDialog(QDialog):
         root.addWidget(self.append)
 
         self.summary = QLabel("", self)
-        self.summary.setStyleSheet("color: #9aa0a6;")
+        theme.style(self.summary, "color: @note;")
         root.addWidget(self.summary)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel,

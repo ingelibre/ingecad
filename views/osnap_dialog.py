@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 
 from core import osnap as osnap_modes
 from core.i18n import tr
+from views import theme
 
 MARKER_PX = 16
 
@@ -37,6 +38,11 @@ def marker_icon(kind: str, checked: bool | None = None) -> QIcon:
     either a checkmark or an icon in a menu, never both, so the tick has to
     live inside the pixmap for the list to read like AutoCAD's.
     """
+    return theme.themed_icon(("osnap", kind, checked),
+                             lambda: _marker_pixmap(kind, checked))
+
+
+def _marker_pixmap(kind: str, checked: bool | None) -> QPixmap:
     from PySide6.QtCore import QPointF
     from views.viewport import Viewport
 
@@ -46,24 +52,26 @@ def marker_icon(kind: str, checked: bool | None = None) -> QIcon:
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.Antialiasing)
     if checked:
-        painter.setPen(QPen(Qt.white, 1.6))
+        painter.setPen(QPen(theme.color("icon_tick"), 1.6))
         painter.drawLine(QPointF(2, 8), QPointF(5, 12))
         painter.drawLine(QPointF(5, 12), QPointF(11, 4))
     from core.snap import PRIORITY
 
     if kind in PRIORITY:
-        painter.setPen(QPen(Viewport.MARKER_COLOR, 1.2))
+        stub = _MarkerStub()
+        stub.MARKER_COLOR = theme.color("icon_snap")
         # Borrow the viewport's own painter so the two can never drift
         # apart; a mode with no marker of its own draws nothing rather than
         # borrowing someone else's.
-        Viewport._draw_snap_marker(_MarkerStub(), painter, kind,
+        Viewport._draw_snap_marker(stub, painter, kind,
                                    width - MARKER_PX / 2, MARKER_PX / 2)
     painter.end()
-    return QIcon(pixmap)
+    return pixmap
 
 
 class _MarkerStub:
-    """Just enough of a Viewport for _draw_snap_marker: its marker size."""
+    """Just enough of a Viewport for _draw_snap_marker: its marker size, and
+    a colour that reads on a list instead of on the canvas."""
 
     from views.viewport import Viewport as _V
 
@@ -114,7 +122,7 @@ class OsnapModesPanel(QWidget):
         # dialog is a bug report waiting to happen.
         hint = QLabel(tr("F3 switches object snap off without losing which "
                          "modes are ticked here."))
-        hint.setStyleSheet("color: #9aa0a6;")
+        theme.style(hint, "color: @note;")
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)

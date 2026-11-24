@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 
 from core import groups as group_ops
 from core.i18n import tr
+from views import theme
 
 
 class ObjectGroupingDialog(QDialog):
@@ -86,7 +87,7 @@ class ObjectGroupingDialog(QDialog):
             tr("New groups the current selection. Selecting one object of a "
                "selectable group selects the whole group."), self)
         self.hint.setWordWrap(True)
-        self.hint.setStyleSheet("color: #9aa0a6;")
+        theme.style(self.hint, "color: @note;")
         root.addWidget(self.hint)
 
         close = QPushButton(tr("Close"), self)

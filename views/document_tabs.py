@@ -25,6 +25,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QToolButton, QVBoxLayout, QWidget
 
 from core.i18n import tr
+from views import theme
 
 @dataclass(eq=False)
 class DocumentSession:
@@ -61,12 +62,12 @@ class FileTabBar(QWidget):
     and "+" for a new drawing at the end -- AutoCAD's File Tabs."""
 
     STYLE = """
-    QWidget#file_tabs { background: #1e1e22; }
-    QToolButton { border: 1px solid #3a3a42; border-bottom: none;
-        padding: 2px 10px; color: #9a9a9a; font-size: 11px;
-        background: #2a2a2e; }
-    QToolButton:hover { color: #d0d0d0; }
-    QToolButton:checked { color: #f0f0f0; background: #35424f; }
+    QWidget#file_tabs { background: @strip; }
+    QToolButton { border: 1px solid @tab_border; border-bottom: none;
+        padding: 2px 10px; color: @tab_text; font-size: 11px;
+        background: @tab_bg; }
+    QToolButton:hover { color: @tab_hover; }
+    QToolButton:checked { color: @tab_on; background: @selected; }
     QToolButton#file_tab_close { padding: 2px 4px; border-left: none; }
     """
 
@@ -74,7 +75,7 @@ class FileTabBar(QWidget):
         super().__init__(window)
         self.setObjectName("file_tabs")
         self.setAttribute(Qt.WA_StyledBackground, True)
-        self.setStyleSheet(self.STYLE)
+        theme.style(self, self.STYLE)
         self._window = window
         self._row = QHBoxLayout(self)
         self._row.setContentsMargins(4, 2, 4, 0)

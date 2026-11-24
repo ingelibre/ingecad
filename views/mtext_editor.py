@@ -54,7 +54,10 @@ from PySide6.QtWidgets import (
 
 from core import mtext_format
 from core.i18n import tr
+from views import theme
 
+# The text box is the drawing, not chrome: the colours of its runs are chosen
+# against its dark ground, so it does not follow the theme.
 _FRAME = """
 MTextInPlaceEditor { background: transparent; }
 QTextEdit {
@@ -63,13 +66,13 @@ QTextEdit {
     border: 1px solid #6a86a8;
 }
 QPushButton, QToolButton {
-    background: #35424f; color: #e8e8e8; border: 1px solid #4a5a6a;
+    background: @edit_button; color: @edit_text; border: 1px solid @edit_border;
     padding: 1px 7px; font-size: 11px;
 }
-QPushButton:hover, QToolButton:hover { background: #3d4c5b; }
-QToolButton:checked { background: #4a6e94; }
+QPushButton:hover, QToolButton:hover { background: @edit_button_hover; }
+QToolButton:checked { background: @edit_button_on; }
 QComboBox, QDoubleSpinBox {
-    background: #2a2e33; color: #e8e8e8; border: 1px solid #4a5a6a;
+    background: @edit_field; color: @edit_text; border: 1px solid @edit_border;
     font-size: 11px; combobox-popup: 0;
 }
 """
@@ -150,10 +153,10 @@ class _Ruler(QWidget):
         from PySide6.QtCore import QPointF
 
         painter = QPainter(self)
-        painter.fillRect(self.rect(), QColor(42, 46, 51))
+        painter.fillRect(self.rect(), theme.color("edit_field"))
         height = self.height()
         base = self._base()
-        painter.setPen(QPen(QColor(110, 116, 124), 1))
+        painter.setPen(QPen(theme.color("ruler_tick"), 1))
         # Ticks each char_height; long ones at the default stops (4, 8, …).
         units = 0
         while self._to_px(units) < self.width() - 8:
@@ -164,8 +167,8 @@ class _Ruler(QWidget):
             units += 1
 
         props = self.editor.current_props()
-        painter.setPen(QPen(QColor(0xE8, 0xC8, 0x60), 1))
-        painter.setBrush(QColor(0xE8, 0xC8, 0x60))
+        painter.setPen(QPen(theme.color("ruler_stop"), 1))
+        painter.setBrush(theme.color("ruler_stop"))
         # Tab stops of the current paragraph.
         for stop in props.tab_stops:
             text = str(stop)
@@ -189,8 +192,8 @@ class _Ruler(QWidget):
         # First-line slider (top) and left/hanging slider (bottom).
         first_x = self._to_px(props.left + props.indent)
         left_x = self._to_px(props.left)
-        painter.setPen(QPen(QColor(0x8F, 0xB8, 0xD8), 1))
-        painter.setBrush(QColor(0x8F, 0xB8, 0xD8))
+        painter.setPen(QPen(theme.color("ruler_slider"), 1))
+        painter.setBrush(theme.color("ruler_slider"))
         painter.drawPolygon(QPolygonF([
             QPointF(first_x - 4, 1), QPointF(first_x + 4, 1),
             QPointF(first_x, 7)]))
@@ -199,14 +202,14 @@ class _Ruler(QWidget):
             QPointF(left_x - 4, height - 2)]))
         # The width arrow at the right end.
         arrow_x = self.width() - 6
-        painter.setPen(QPen(QColor(0xF0, 0xF4, 0xF6), 1))
-        painter.setBrush(QColor(0xF0, 0xF4, 0xF6))
+        painter.setPen(QPen(theme.color("ruler_arrow"), 1))
+        painter.setBrush(theme.color("ruler_arrow"))
         painter.drawPolygon(QPolygonF([
             QPointF(arrow_x - 5, height / 2 - 5),
             QPointF(arrow_x + 1, height / 2),
             QPointF(arrow_x - 5, height / 2 + 5)]))
         # Tab Selection button, far left.
-        painter.setPen(QPen(QColor(0xB0, 0xB6, 0xBC), 1))
+        painter.setPen(QPen(theme.color("ruler_tab"), 1))
         painter.setBrush(Qt.NoBrush)
         painter.drawRect(1, height // 2 - 6, 11, 12)
         glyph = {"l": "L", "c": "C", "r": "R"}[self.tab_type]
@@ -331,7 +334,7 @@ class MTextInPlaceEditor(QWidget):
         self.rich = runs is not None
 
         self.setObjectName("MTextInPlaceEditor")
-        self.setStyleSheet(_FRAME)
+        theme.style(self, _FRAME)
         # The viewport hides the OS pointer (the crosshair IS the cursor in
         # model space) and children inherit that: the toolbar buttons and
         # the ruler were operated with an invisible pointer. The editor is

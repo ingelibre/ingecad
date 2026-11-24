@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Marco Sumari Tellez and IngeCAD contributors.
-"""Custom dark title bar.
+"""Custom title bar, in the colours of the interface theme.
 
 On GNOME/Wayland the Qt decoration plugins color the title bar from the
 *system* color scheme (org.freedesktop.appearance), so a light desktop theme
 forces a light bar no matter what the app palette says. The only way to keep
-the chrome dark everywhere is to own the bar: frameless window + this widget.
+the chrome of one theme is to own the bar: frameless window + this widget.
 Dragging and snapping stay native through QWindow.startSystemMove().
 """
 from __future__ import annotations
@@ -14,29 +14,31 @@ from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QToolButton, QWidget
 
+from views import theme
+
 HEIGHT = 34
 
 _STYLE = """
 TitleBar {
-    background: #201f24;
+    background: @title_bg;
 }
 TitleBar QLabel {
-    color: #c8c8c8;
+    color: @title_text;
     font-weight: bold;
 }
 TitleBar QToolButton {
     border: none;
     background: transparent;
-    color: #c8c8c8;
+    color: @title_text;
     font-size: 13px;
     padding: 0px;
 }
 TitleBar QToolButton:hover {
-    background: #3a3940;
+    background: @title_hover;
 }
 TitleBar QToolButton#close:hover {
-    background: #b0343c;
-    color: #ffffff;
+    background: @title_close;
+    color: @title_close_text;
 }
 """
 
@@ -48,7 +50,7 @@ class TitleBar(QWidget):
         super().__init__(window)
         self._window = window
         self.setFixedHeight(HEIGHT)
-        self.setStyleSheet(_STYLE)
+        theme.style(self, _STYLE)
         self.setAutoFillBackground(True)
 
         self._title = QLabel(window.windowTitle(), self)
