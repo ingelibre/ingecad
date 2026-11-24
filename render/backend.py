@@ -973,7 +973,10 @@ class TolerantFrontend(Frontend):
             self._xref_contexts = {}
         ctx = self._xref_contexts.get(id(xdoc))
         if ctx is None:
-            ctx = TolerantRenderContext(xdoc.doc)
+            # of this drawing's kind: plotted through the same plot style
+            # table, without the layers that do not plot
+            ctx = type(self.ctx)(xdoc.doc, ctb=self.ctx.override_ctb,
+                                 export_mode=self.ctx.export_mode)
             self._xref_contexts[id(xdoc)] = ctx
         # the referenced entities land on THIS canvas
         ctx.current_layout_properties = self.ctx.current_layout_properties
@@ -1183,8 +1186,10 @@ class TolerantFrontend(Frontend):
         # entity and any open children). Unwind to this depth or the stale
         # frames own every entity drawn afterwards — their vertices become
         # invisible to hide_handles and inherit the wrong kind/group.
+        # ezdxf's own stack: every backend keeps it, the plot's included.
         backend = getattr(self.pipeline, "backend", None)
-        depth = len(getattr(backend, "_open", ()))
+        open_entities = getattr(backend, "entity_stack", ())
+        depth = len(open_entities)
         # A dimension's *D block is a block reference in all but name:
         # AutoCAD resolves its ByBlock strokes (ISO-25's default for lines,
         # arrows and text) and its layer-0 content against the DIMENSION
@@ -1202,8 +1207,8 @@ class TolerantFrontend(Frontend):
             note = f"{entity.dxftype()}(#{handle}): {exc}"
             self.skipped.append(note)
             logger.warning("skipped unrenderable entity %s", note)
-            while backend is not None and len(backend._open) > depth:
-                backend.exit_entity(entity)
+            while len(open_entities) > depth:
+                backend.exit_entity(open_entities[-1][0])
         finally:
             if as_block:
                 self.ctx.pop_state()
@@ -1405,13 +1410,21 @@ def _draw_viewport_borders(layout, context, backend) -> None:
     heuristic exactly, so borders and content always agree on which
     viewports exist — including skipping the unreliable "main" viewport
     that represents the paper view itself.
+
+    A viewport on a layer that is off, frozen or (plotting) not plotted
+    keeps its content and loses its frame: putting them on a layer of their
+    own and turning it off is how drafters hide the frames (#146).
     """
+    from ezdxf.lldxf.validator import make_table_key
     from ezdxf.math import Vec2
 
     from core.layouts import visible_viewports
 
     for vp in visible_viewports(layout):
         try:
+            own_layer = context.layers.get(make_table_key(vp.dxf.layer))
+            if own_layer is not None and not own_layer.is_visible:
+                continue
             properties = context.resolve_all(vp)
             cx, cy = vp.dxf.center.x, vp.dxf.center.y
             hw, hh = vp.dxf.width / 2.0, vp.dxf.height / 2.0

@@ -33,12 +33,15 @@ class _PlotRenderContext:
 
 def _plot_context(doc, table):
     from ezdxf import colors as _colors
-    from ezdxf.addons.drawing import RenderContext
+
+    # the canvas's context: what it forgives on screen it forgives on paper,
+    # and the frontend makes another of the same kind for each xref
+    from render.backend import TolerantRenderContext
 
     if table is None or table.named:
-        return RenderContext(doc, export_mode=True)
+        return TolerantRenderContext(doc, export_mode=True)
 
-    class PlotRenderContext(RenderContext):
+    class PlotRenderContext(TolerantRenderContext):
         def _true_entity_color(self, true_color, aci):
             if true_color is not None:
                 rgb = tuple(true_color)
@@ -50,6 +53,32 @@ def _plot_context(doc, table):
             else:
                 return self.current_layout_properties.default_color
             return "#%02x%02x%02x" % tuple(table.pen_color(aci, rgb))
+
+        # What is ByLayer -- nearly everything -- takes the pen of the
+        # layer's colour; ezdxf asks the table for entity colours only.
+        def resolve_layer_properties(self, layer):
+            properties = super().resolve_layer_properties(layer)
+            if layer.dxf.hasattr("true_color"):
+                rgb = tuple(layer.rgb)
+                aci = _nearest_aci(rgb)
+            else:
+                aci = layer.color if 0 < layer.color < 256 else 7
+                # 7 is black on paper, and said here: left to the canvas it
+                # would skip the table
+                rgb = ((0, 0, 0) if aci == 7 else
+                       _colors.int2rgb(_colors.DXF_DEFAULT_COLORS[aci]))
+                properties.has_aci_color_7 = False
+            properties.color = ("#%02x%02x%02x" % tuple(table.pen_color(aci, rgb))
+                                + properties.color[7:])     # transparency
+            return properties
+
+        def resolve_lineweight(self, entity, *, resolved_layer=None):
+            pen = self.resolve_pen(entity, resolved_layer=resolved_layer)
+            if 0 < pen < 256 and self.plot_styles[pen].lineweight:
+                # 0.00 mm reads back as None: the thinnest pen there is
+                return max(0.01, self.plot_styles.get_lineweight(pen) or 0.0)
+            return super().resolve_lineweight(entity,
+                                              resolved_layer=resolved_layer)
 
     return PlotRenderContext(doc, ctb=table.table, export_mode=True)
 

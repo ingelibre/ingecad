@@ -69,6 +69,69 @@ def test_plot_applies_the_table_to_aci_and_true_colours(qapp, styles_dir):
         doc, "Model", ctb="monochrome.ctb")) == {"#000000"}
 
 
+def _bylayer_drawing():
+    """One line per kind of layer, at y = 0, 10, 20; all ByLayer."""
+    doc = Document.new()
+    layers = doc.doc.layers
+    layers.add("ROJA", color=1)
+    layers.add("NEGRA", color=7)
+    layers.add("VERDE").rgb = (0, 255, 0)
+    for i, name in enumerate(("ROJA", "NEGRA", "VERDE")):
+        doc.modelspace().add_line((0, 10 * i), (100, 10 * i),
+                                  dxfattribs={"layer": name})
+    return doc
+
+
+def _by_height(scene):
+    return {round(item.sceneBoundingRect().center().y()):
+            item.pen() for item in scene.items() if hasattr(item, "pen")}
+
+
+def test_a_bylayer_line_takes_the_pen_of_its_layers_colour(qapp, styles_dir):
+    # screening and grayscale reached only the entities with a colour of
+    # their own: a plan drawn ByLayer plotted at full colour
+    from formats import pdf_out
+
+    doc = _bylayer_drawing()
+
+    def colours(ctb):
+        pens = _by_height(pdf_out.build_graphics_scene(doc, "Model", ctb=ctb))
+        return [pens[y].color().name() for y in (0, 10, 20)]
+
+    plotstyles.available()
+    assert colours("") == ["#ff0000", "#000000", "#00ff00"]
+    assert colours("acad.ctb") == ["#ff0000", "#000000", "#00ff00"]
+    assert colours("monochrome.ctb") == ["#000000"] * 3
+    assert colours("Screening 50%.ctb") == ["#ff8080", "#808080", "#80ff80"]
+    red, black, green = colours("Grayscale.ctb")
+    assert black == "#000000"
+    for grey in (red, green):
+        assert grey[1:3] == grey[3:5] == grey[5:7] and grey != "#000000"
+
+
+def test_a_bylayer_line_takes_the_tables_lineweight(qapp, styles_dir):
+    from ezdxf.addons import acadctb
+
+    from formats import pdf_out
+
+    table = acadctb.new_ctb()
+    table[1].set_lineweight(1.0)
+    styles_dir.mkdir(parents=True, exist_ok=True)
+    plotstyles._save(table, styles_dir / "gruesas.ctb")
+    doc = _bylayer_drawing()
+
+    def widths(ctb):
+        scene = pdf_out.build_graphics_scene(doc, "Model", ctb=ctb)
+        pdf_out._use_physical_pens(scene)
+        pens = _by_height(scene)
+        return [pens[y].widthF() for y in (0, 10, 20)]
+
+    usual = widths("")
+    thick = widths("gruesas.ctb")
+    assert thick[0] == pytest.approx(4 * usual[0], rel=0.05)    # 0.25 -> 1.00
+    assert thick[2] == usual[2]                # its colour keeps the object's
+
+
 def test_the_layouts_own_table_is_the_default(qapp, styles_dir):
     from formats import pdf_out
 
