@@ -291,7 +291,6 @@ def load_dwg(dwg_path: Path, progress=None):
 
     from core.encoding import (decode_escapes_in_document, repair_dimension_rotation,
                                repair_dimstyle_defaults, repair_invalid_defaults)
-    from core.layouts import repair_missing_main_viewports, repair_viewport_status
 
     dwg_path = Path(dwg_path)
     dxf_path = dwg_to_dxf(dwg_path)
@@ -315,11 +314,8 @@ def load_dwg(dwg_path: Path, progress=None):
     # DWGs IngeCAD saved before 2026-10-28 lost every dimension's rotation
     # (a LibreDWG import bug, now patched): the block still shows it.
     repair_dimension_rotation(document.doc)
-    # A DWG does not store the DXF viewport status; LibreDWG derives it from
-    # entmode and gets it wrong for every layout but the one that was current
-    # on save, which left those sheets blank.
-    repair_viewport_status(document.doc)
-    repair_missing_main_viewports(document.doc)
+    # The viewport numbers a DWG does not store are Document.load's business
+    # (core.layouts.repair_viewports): it must see them before anything else.
     document.path = dwg_path
     if len(document.doc.modelspace()) > 0:
         return document

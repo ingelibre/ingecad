@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QPushButton,
     QSpinBox,
     QTabWidget,
@@ -42,7 +43,7 @@ from PySide6.QtWidgets import (
 
 from core.i18n import tr
 from render import backend
-from views import apertures
+from views import apertures, file_dialogs
 from views import viewport as viewport_prefs
 
 #: Right-click in the drawing area with nothing selected and no command
@@ -75,6 +76,17 @@ def right_click_mode(edit: bool = False) -> str:
     value = str(QSettings().value(key, RIGHT_CLICK_MENU))
     return value if value in (RIGHT_CLICK_MENU, RIGHT_CLICK_ENTER) \
         else RIGHT_CLICK_MENU
+
+
+#: The format Save As starts on: one of the keys of
+#: MainWindow._save_formats.
+SETTING_SAVE_FORMAT = "files/save_format"
+SAVE_FORMATS = ("dwg", "dxf", "dxf2000")
+
+
+def save_format() -> str:
+    value = str(QSettings().value(SETTING_SAVE_FORMAT, SAVE_FORMATS[0]))
+    return value if value in SAVE_FORMATS else SAVE_FORMATS[0]
 
 
 def _int_setting(key: str, default: int) -> int:
@@ -136,13 +148,14 @@ class OptionsDialog(QDialog):
     # -- tabs -----------------------------------------------------------------
     def _files_tab(self) -> QWidget:
         from core import templates as templates_mod
-        from views.startup_dialog import SETTING_TEMPLATE
+        from views.startup_dialog import SETTING_TEMPLATE, SETTING_TEMPLATE_FILE
 
         page = QWidget(self)
         form = QFormLayout(page)
         self.template = QComboBox(page)
         for label, code in ((tr("Millimeters"), "mm"), (tr("Centimeters"), "cm"),
-                            (tr("Meters"), "m")):
+                            (tr("Meters"), "m"), (tr("Inches"), "in"),
+                            (tr("Drawing file"), templates_mod.FILE_TEMPLATE)):
             self.template.addItem(label, code)
         # unset, it is the template new drawings really start from (metres):
         # showing "mm" here made a plain OK switch them to millimetres
@@ -151,11 +164,37 @@ class OptionsDialog(QDialog):
         index = self.template.findData(current)
         self.template.setCurrentIndex(index if index >= 0 else 0)
         form.addRow(tr("New drawings start in:"), self.template)
+        self.template_row = QWidget(page)
+        row = QHBoxLayout(self.template_row)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.template_file = QLineEdit(
+            str(QSettings().value(SETTING_TEMPLATE_FILE, "") or ""), page)
+        browse = QPushButton(tr("Browse..."), page)
+        browse.clicked.connect(self._browse_template)
+        row.addWidget(self.template_file, 1)
+        row.addWidget(browse)
+        form.addRow(tr("Drawing file:"), self.template_row)
+        self.template.currentIndexChanged.connect(self._template_changed)
+        self._template_changed()
         note = QLabel(tr("The template a new drawing is created from — the "
                          "same choice the startup window offers."), page)
         note.setWordWrap(True)
         form.addRow(note)
         return page
+
+    def _template_changed(self, *_args) -> None:
+        from core import templates as templates_mod
+
+        self.template_row.setEnabled(
+            self.template.currentData() == templates_mod.FILE_TEMPLATE)
+
+    def _browse_template(self) -> None:
+        filename = file_dialogs.get_open_file(
+            self, tr("Template for new drawings"),
+            tr("Drawings (*.dwg *.dxf *.dwt);;All files (*)"),
+            preferred=self.template_file.text() or None)
+        if filename:
+            self.template_file.setText(filename)
 
     def _open_save_tab(self) -> QWidget:
         """AutoCAD's Open and Save tab, with its File Safety Precautions
@@ -164,6 +203,16 @@ class OptionsDialog(QDialog):
 
         page = QWidget(self)
         outer = QVBoxLayout(page)
+
+        box = QGroupBox(tr("File Save"), page)
+        form = QFormLayout(box)
+        self.save_format = QComboBox(box)
+        for key, text in self.window._save_formats(starting="dwg"):
+            self.save_format.addItem(text, key)
+        self.save_format.setCurrentIndex(
+            self.save_format.findData(save_format()))
+        form.addRow(tr("Save As starts on:"), self.save_format)
+        outer.addWidget(box)
 
         box = QGroupBox(tr("File Safety Precautions"), page)
         inner = QVBoxLayout(box)
@@ -438,10 +487,16 @@ class OptionsDialog(QDialog):
     # -- applying -------------------------------------------------------------
     def apply(self) -> None:
         from core import i18n, osnap as osnap_modes
-        from views.startup_dialog import SETTING_SHOW, SETTING_TEMPLATE
+        from core import templates as templates_mod
+        from views.startup_dialog import (SETTING_SHOW, SETTING_TEMPLATE,
+                                          SETTING_TEMPLATE_FILE)
 
         settings = QSettings()
-        settings.setValue(SETTING_TEMPLATE, self.template.currentData())
+        own = self.template_file.text().strip()
+        settings.setValue(SETTING_TEMPLATE_FILE, own)
+        if own or self.template.currentData() != templates_mod.FILE_TEMPLATE:
+            settings.setValue(SETTING_TEMPLATE, self.template.currentData())
+        settings.setValue(SETTING_SAVE_FORMAT, self.save_format.currentData())
         settings.setValue(SETTING_SHOW, self.show_startup.isChecked())
 
         viewport = self.window.viewport

@@ -1239,13 +1239,17 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         if self.document is None:
             self.command_line.echo(tr("Nothing to export yet."))
             return
+        r2000 = False
         if args:
             path = args[0]
+            r2000 = len(args) > 1 and args[1] == "2000"
         else:
-            path, _f = file_dialogs.get_save_file(
+            path, selected = file_dialogs.get_save_file(
                 self, tr("Export to DXF"),
                 Path(self.document.name).stem + ".dxf",
-                tr("DXF (*.dxf)"), preferred=self.document.path)
+                ";;".join([tr("DXF (*.dxf)"), tr("DXF 2000 (*.dxf)")]),
+                preferred=self.document.path)
+            r2000 = selected == tr("DXF 2000 (*.dxf)")
         if not path:
             return
         path = Path(path)
@@ -1254,7 +1258,12 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         doc = self.document.doc
         keep = doc.filename
         try:
-            doc.saveas(path)
+            if r2000:
+                from core.encoding import write_dxf_2000
+
+                write_dxf_2000(doc, path)
+            else:
+                doc.saveas(path)
         except Exception as exc:          # noqa: BLE001 - reported, not raised
             self.command_line.echo(
                 tr("Cannot export {name}: {error}", name=path.name, error=str(exc)))
@@ -1262,7 +1271,8 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         finally:
             doc.filename = keep           # the open drawing keeps its own file
         self.command_line.echo(tr("Exported {name} (DXF {version})",
-                                  name=path.name, version=doc.acad_release))
+                                  name=path.name,
+                                  version="R2000" if r2000 else doc.acad_release))
 
     def _publish_dialog(self) -> None:
         """PUBLISH (p. 1509): the layouts of the drawing into one PDF."""
@@ -3392,7 +3402,12 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
     def new_document(self, template: str | None = None) -> None:
         from core import templates as templates_mod
 
-        document = templates_mod.new_document(template or self.startup_template())
+        key = template or self.startup_template()
+        if key == templates_mod.FILE_TEMPLATE:
+            if self._new_from_template_file():
+                return
+            key = templates_mod.DEFAULT_TEMPLATE
+        document = templates_mod.new_document(key)
         self._tab_for_new_document(document)      # a tab of its own (#71)
         self.document = document
         self._autosave_arm()          # a new drawing, a new countdown
@@ -3416,6 +3431,28 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
             self._xrefs_panel.refresh()    # not the last drawing's references
         self.setWindowTitle(f"IngeCAD — {tr('Untitled')}")
         self._refresh_file_tabs()
+
+    def _new_from_template_file(self) -> bool:
+        """New, from the drawing set in Options > Files. False, and said,
+        when it cannot be read: New then starts from the units template."""
+        from core import templates as templates_mod
+        from render.backend import build_scene
+        from views.startup_dialog import template_file
+
+        path = Path(template_file())
+        try:
+            document = templates_mod.new_from_file(path)
+            # its model, empty as it usually is, unless it was left on a sheet
+            scene = build_scene(
+                document, "Model" if document.doc.header.get("$TILEMODE", 1)
+                else None)
+        except Exception as exc:  # noqa: BLE001 - reported, New goes on
+            self.command_line.echo(
+                tr("Cannot use the template {name}: {error}",
+                   name=path.name, error=str(exc)))
+            return False
+        self._show_document(document, scene)
+        return True
 
     # -- classic toolbars (Draw left, Modify top) ------------------------------
     def _build_toolbars(self) -> None:
@@ -6617,13 +6654,38 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         if not filename:
             return False
         path = Path(filename)
+        formats = self._save_formats()
+        key = next((k for k, text in formats if text == selected), formats[0][0])
+        extension = ".dwg" if key == "dwg" else ".dxf"
         if path.suffix.lower() not in (".dwg", ".dxf"):
-            path = path.with_suffix(".dwg" if "dwg" in selected.lower() else ".dxf")
-        return self._write_document(path, "r2000")
+            path = path.with_suffix(extension)
+        elif path.suffix.lower() != extension and key != formats[0][0]:
+            # a format picked in the list, over the extension the suggested
+            # name still has (some file choosers do not change it): the
+            # choice wins, and the chooser never asked about THIS file
+            path = path.with_suffix(extension)
+            if path.exists() and QMessageBox.question(
+                    self, tr("Save Drawing As"),
+                    tr("{name} already exists. Replace it?", name=path.name)
+                    ) != QMessageBox.Yes:
+                return False
+        return self._write_document(
+            path, dxf_2000=key == "dxf2000" and path.suffix.lower() == ".dxf")
+
+    def _save_formats(self, starting: str = "") -> list[tuple[str, str]]:
+        """What Save As offers, as (key, filter), the one it starts on
+        first (the one set in Options): DWG r2000 (LibreDWG, bundled); DXF in
+        the drawing's own version, always exact; DXF R2000 for programs that
+        read no later."""
+        from views.options_dialog import save_format
+
+        starting = starting or save_format()
+        formats = [("dwg", tr("DWG (*.dwg)")), ("dxf", tr("DXF (*.dxf)")),
+                   ("dxf2000", tr("DXF 2000 (*.dxf)"))]
+        return sorted(formats, key=lambda entry: entry[0] != starting)
 
     def _save_filters(self) -> str:
-        """DWG r2000 (LibreDWG, bundled); DXF, always exact."""
-        return ";;".join([tr("DWG (*.dwg)"), tr("DXF (*.dxf)")])
+        return ";;".join(text for _key, text in self._save_formats())
 
     def save_document(self) -> bool:
         """SAVE / QSAVE / Ctrl+S — write over the file that is open.
@@ -7019,8 +7081,10 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
             raise worker.error
         return worker.result
 
-    def _write_document(self, path: Path, version: str = "r2000") -> bool:
-        """The shared tail of SAVE and SAVEAS: write, report, warn."""
+    def _write_document(self, path: Path, version: str = "r2000",
+                        dxf_2000: bool | None = None) -> bool:
+        """The shared tail of SAVE and SAVEAS: write, report, warn.
+        ``dxf_2000`` None keeps the drawing's format (SAVE)."""
         if self.document is None:
             return False
         reason = self.plugins.veto("save")
@@ -7030,9 +7094,13 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         if self._save_worker is not None:
             return False           # one save at a time (input is held meanwhile)
         self._autosave_gate()      # never write while the .sv$ is being made
+        previous = self.document.dxf_2000
+        if dxf_2000 is not None:
+            self.document.dxf_2000 = dxf_2000
         try:
             engine, warnings = self._save_off_the_ui_thread(path, version)
         except Exception as exc:
+            self.document.dxf_2000 = previous
             QMessageBox.warning(
                 self,
                 tr("Save Drawing"),
@@ -7050,6 +7118,10 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
             # layout settings are simplified on the way out (older container).
             self.command_line.echo(
                 tr("Saved {name} (DWG r2000)", name=path.name))
+        elif self.document.dxf_2000:
+            self.command_line.echo(
+                tr("Saved {name} (DXF {version})", name=path.name,
+                   version="R2000"))
         else:
             self.command_line.echo(tr("Saved {name}", name=path.name))
         # Verified save: the file is written either way, but if the DWG did not
@@ -7158,6 +7230,21 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
             recent_mod.add(document.path)
             self._refresh_recent_menu()
         self._open_as_template = False
+        self._show_document(document, scene)
+        if scene.layout_name:
+            # Saved on a layout tab ($TILEMODE) or empty modelspace fallback.
+            self.command_line.echo(
+                tr("Opened {name} — showing layout \"{layout}\"",
+                   name=document.name, layout=scene.layout_name))
+        elif scene.skipped:
+            self.command_line.echo(
+                tr("Opened {name} — {count} damaged entities could not be drawn",
+                   name=document.name, count=len(scene.skipped)))
+        else:
+            self.command_line.echo(tr("Opened {name}", name=document.name))
+
+    def _show_document(self, document: Document, scene) -> None:
+        """A drawing read from a file, in a tab, with its scene."""
         self._tab_for_new_document(document)      # a tab of its own (#71)
         self.document = document
         self._autosave_arm()          # a new drawing, a new countdown
@@ -7188,17 +7275,6 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
             self._refresh_props_toolbar()
         self.setWindowTitle(f"IngeCAD — {document.name}")
         self._refresh_file_tabs()
-        if scene.layout_name:
-            # Saved on a layout tab ($TILEMODE) or empty modelspace fallback.
-            self.command_line.echo(
-                tr("Opened {name} — showing layout \"{layout}\"",
-                   name=document.name, layout=scene.layout_name))
-        elif scene.skipped:
-            self.command_line.echo(
-                tr("Opened {name} — {count} damaged entities could not be drawn",
-                   name=document.name, count=len(scene.skipped)))
-        else:
-            self.command_line.echo(tr("Opened {name}", name=document.name))
 
     def _on_open_failed(self, error: str) -> None:
         self._set_busy("")

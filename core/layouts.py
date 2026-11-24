@@ -660,6 +660,74 @@ def repair_missing_main_viewports(doc) -> int:
     return added
 
 
+#: The flags ezdxf gives the main viewport it makes (ensure_main_viewport).
+_MADE_MAIN_FLAGS = 557088
+
+
+def _is_paper_view(vp) -> bool:
+    """Does this viewport look at the paper where it stands, 1:1? That is
+    the main viewport: a window onto the model looks at the model."""
+    d = vp.dxf
+    tol = 1e-6 * max(1.0, abs(d.height))
+    return (abs(d.height - d.view_height) <= tol
+            and abs(d.center.x - d.view_center_point.x) <= tol
+            and abs(d.center.y - d.view_center_point.y) <= tol)
+
+
+def _drop_surplus_main_viewports(layout) -> bool:
+    """Undo what opening a DWG did to its sheets from 0.6.7 to 0.8.0: a
+    second main viewport, made in front of the sheet's own one (again at
+    every save and open), and the real viewports left without numbers, off.
+
+    Only a viewport made by :func:`ensure_main_viewport`, standing first and
+    younger than the main viewport right behind it, is dropped. Returns
+    whether the sheet was one of those.
+    """
+    viewports = [e for e in layout if e.dxftype() == "VIEWPORT"]
+    dropped = False
+    while len(viewports) > 1:
+        made, own = viewports[:2]
+        if not (int(made.dxf.get("flags", 0) or 0) == _MADE_MAIN_FLAGS
+                and int(made.dxf.handle, 16) > int(own.dxf.handle, 16)
+                and _is_paper_view(own)):
+            break
+        layout.delete_entity(made)
+        viewports.pop(0)
+        dropped = True
+    if not dropped:
+        return False
+    main = viewports[0]
+    main.dxf.id = main.dxf.status = 1
+    layout.set_current_viewport_handle(main.dxf.handle)
+    for number, vp in enumerate(viewports[1:], start=2):
+        if not vp.dxf.get("status", 0) and not vp.dxf.get("id", 0):
+            vp.dxf.status = vp.dxf.id = number
+    return True
+
+
+def repair_viewports(doc) -> None:
+    """Every repair a freshly opened drawing's sheets need, in the one order
+    that works: a missing main viewport can only be told once the numbers a
+    DWG does not store are back. Adding it first put a number 1 on every
+    unnumbered sheet, which :func:`repair_viewport_status` then trusted, and
+    all its viewports stayed off: the sheet looked lost (0.6.7 to 0.8.0)."""
+    for layout in doc.layouts:
+        if layout.name == "Model":
+            continue
+        _drop_surplus_main_viewports(layout)
+        viewports = [e for e in layout if e.dxftype() == "VIEWPORT"]
+        if (viewports and not layout.dxf_layout.dxf.get("viewport_handle")
+                and not any(vp.dxf.get("status", 0) or vp.dxf.get("id", 0)
+                            or _is_paper_view(vp) for vp in viewports)):
+            # unnumbered and with no main viewport at all (a DWG of IngeCAD
+            # before 0.6.7): the first one is a window, not the paper view
+            ensure_main_viewport(layout)
+            for number, vp in enumerate(viewports, start=2):
+                vp.dxf.status = vp.dxf.id = number
+    repair_viewport_status(doc)
+    repair_missing_main_viewports(doc)
+
+
 def viewport_hit(layout, x: float, y: float):
     """Topmost visible viewport whose paper rectangle contains (x, y)."""
     hit = None
