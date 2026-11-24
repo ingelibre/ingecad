@@ -899,3 +899,4 @@ def export_pdf(host, path, paper="A4", landscape=True, layout=None):
 # the rest of the catalogue registers itself here
 from core.ai import documents  # noqa: E402,F401
 from core.ai import drawing_tools  # noqa: E402,F401
+from core.ai import run_command  # noqa: E402,F401
