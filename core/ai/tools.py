@@ -496,8 +496,12 @@ def list_layers(host):
         layers.append({"name": layer.dxf.name, "color": abs(layer.color),
                        "linetype": layer.dxf.get("linetype", "Continuous"),
                        "on": layer.is_on(), "frozen": layer.is_frozen(),
+                       "visible": layer.is_on() and not layer.is_frozen(),
                        "locked": layer.is_locked()})
-    return {"layers": layers}
+    from core import layers as layer_ops
+
+    return {"layers": layers,
+            "current": layer_ops.current_layer_name(host.document)}
 
 
 @_tool("list_styles", "The text and dimension styles, and which are current.")
@@ -865,18 +869,28 @@ def save_drawing(host, path=None):
 
 
 @_tool("export_pdf",
-       "Plot the drawing's extents to a PDF file, fitted to the paper.",
+       "A PDF of the model's extents fitted to the paper, or of a sheet "
+       "(`layout`) at its own size and scale.",
        {"path": {"type": "string"},
         "paper": {"type": "string", "enum": ["A4", "A3", "A2", "A1", "A0",
                                              "Letter"]},
-        "landscape": {"type": "boolean"}},
+        "landscape": {"type": "boolean"}, "layout": {"type": "string"}},
        ["path"], confirm_text=_overwrite_question)
-def export_pdf(host, path, paper="A4", landscape=True):
+def export_pdf(host, path, paper="A4", landscape=True, layout=None):
     from formats import pdf_out
 
     target = _absolute(path)
     if target.suffix.lower() != ".pdf":
         raise ToolError("the file must end in .pdf")
+    if layout is not None and str(layout).casefold() != "model":
+        from core import layouts
+
+        name = next((n for n in layouts.layout_names(host.document)
+                     if n.casefold() == str(layout).casefold()), None)
+        if name is None:
+            raise ToolError(f"no layout {layout!r} (list_layouts)")
+        pdf_out.publish(host.document, [name], str(target))
+        return {"exported": str(target), "layout": name}
     printer = pdf_out.make_pdf_printer(str(target), paper, bool(landscape))
     pdf_out.plot(host.document, printer)
     return {"exported": str(target)}
@@ -884,3 +898,4 @@ def export_pdf(host, path, paper="A4", landscape=True):
 
 # the rest of the catalogue registers itself here
 from core.ai import documents  # noqa: E402,F401
+from core.ai import drawing_tools  # noqa: E402,F401
