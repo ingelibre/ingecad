@@ -50,6 +50,9 @@ class _PromptEdit(QLineEdit):
         # True while the active tool takes literal text (dimension text
         # override): Space inserts a space instead of executing.
         self.raw_text_check = lambda: False
+        # Tab and Shift+Tab with the typed text, offered to the running tool
+        # (Tool.on_tab) before Qt moves the focus. True = used.
+        self.tab_handler = lambda text, backwards: False
 
     def _typed_text(self) -> str:
         """The text the user actually typed, without the inline suggestion.
@@ -74,6 +77,15 @@ class _PromptEdit(QLineEdit):
         all, which is not what that key means in a CAD. Declining the
         override hands it to the window, where it undoes the drawing.
         """
+        if (event.type() == QEvent.KeyPress
+                and event.key() in (Qt.Key_Tab, Qt.Key_Backtab)
+                and not event.modifiers() & (Qt.ControlModifier
+                                             | Qt.AltModifier)):
+            backwards = (event.key() == Qt.Key_Backtab
+                         or bool(event.modifiers() & Qt.ShiftModifier))
+            if self.tab_handler(self._typed_text(), backwards):
+                self.clear()
+                return True
         if event.type() == QEvent.ShortcutOverride:
             mods = event.modifiers() & ~Qt.KeypadModifier
             if (mods, event.key()) in (
@@ -174,6 +186,14 @@ class CommandLine(QWidget):
         layout.addWidget(self.input)
 
     def set_completions(self, names: list[str]) -> None:
+        """Offer ``names`` as completions. Called again whenever commands
+        are added or removed (plugins register theirs after the window is
+        built): the existing completer keeps its settings and gets the new
+        list."""
+        current = self.input.completer()
+        if current is not None and hasattr(current.model(), "setStringList"):
+            current.model().setStringList(list(names))
+            return
         completer = QCompleter(names, self.input)
         completer.setCaseSensitivity(Qt.CaseInsensitive)
         # Inline, not popup: a popup steals the first Enter (and can hijack
@@ -193,7 +213,15 @@ class CommandLine(QWidget):
         self._prompt_open = True
         self._last_prompt = text
 
+    def forget_prompt(self) -> None:
+        """The running command is over: its last prompt must not come back
+        with the answers of the next one (``echo_answer`` repeats it when a
+        message was printed after it)."""
+        self._prompt_open = False
+        self._last_prompt = ""
+
     def echo_input(self, text: str) -> None:
+        self.forget_prompt()                  # a new command starts afresh
         prompt = text.strip() or ""
         self.echo(f"{tr('Command')}: {prompt}")
 

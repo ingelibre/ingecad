@@ -1343,6 +1343,18 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
             elif event.text() and event.text().isprintable():
                 self.tools.text_char(event.text())
             return True
+        # Tab over the canvas: the running tool's fields (Tool.on_tab), with
+        # what is typed in the command line.
+        if (event.type() == QEvent.KeyPress
+                and obj is getattr(self, "viewport", None)
+                and event.key() in (Qt.Key_Tab, Qt.Key_Backtab)
+                and not event.modifiers() & (Qt.ControlModifier
+                                             | Qt.AltModifier)):
+            backwards = (event.key() == Qt.Key_Backtab
+                         or bool(event.modifiers() & Qt.ShiftModifier))
+            edit = self.command_line.input
+            if self._on_tab(edit._typed_text(), backwards):
+                return True
         # AutoCAD feel: typing over the canvas lands in the command line.
         if (
             event.type() == QEvent.KeyPress
@@ -1600,10 +1612,10 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
              icon="LAYER")
         cmd_item(format_menu, tr("Linetype..."), "LINETYPE")
         layer_tools = format_menu.addMenu(tr("Layer Tools"))
-        cmd_item(layer_tools, tr("Layer Isolate"), "LAYISO", icon=False)
-        cmd_item(layer_tools, tr("Layer Unisolate"), "LAYUNISO", icon=False)
-        cmd_item(layer_tools, tr("Layer Off"), "LAYOFF", icon=False)
-        cmd_item(layer_tools, tr("Turn All Layers On"), "LAYON", icon=False)
+        cmd_item(layer_tools, tr("Layer Isolate"), "LAYISO")
+        cmd_item(layer_tools, tr("Layer Unisolate"), "LAYUNISO")
+        cmd_item(layer_tools, tr("Layer Off"), "LAYOFF")
+        cmd_item(layer_tools, tr("Turn All Layers On"), "LAYON")
         cmd_item(layer_tools, tr("Layer Freeze"), "LAYFRZ", icon=False)
         cmd_item(layer_tools, tr("Thaw All Layers"), "LAYTHW", icon=False)
         cmd_item(layer_tools, tr("Layer Lock"), "LAYLCK", icon=False)
@@ -1980,9 +1992,18 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
 
     def register_command(self, name: str, handler) -> None:
         self.dispatcher.register(name, handler)
+        self._refresh_completions()
 
     def unregister_command(self, name: str) -> None:
         self.dispatcher.unregister(name)
+        self._refresh_completions()
+
+    def _refresh_completions(self) -> None:
+        """Keep the command line's completions in step with the dispatcher:
+        plugin commands are registered after the command line is built."""
+        command_line = getattr(self, "command_line", None)
+        if command_line is not None:
+            command_line.set_completions(self.dispatcher.known_names())
 
     def register_tools(self, mapping: dict, owner: str) -> None:
         from views.tool_controller import register_tool_classes
@@ -2178,6 +2199,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         self.command_line.input.raw_text_check = (
             lambda: self.tools.tool is not None
             and self.tools.tool.wants_raw_text())
+        self.command_line.input.tab_handler = self._on_tab
         # F2: the classic expanded text window (command history).
         from PySide6.QtGui import QShortcut
         QShortcut(QKeySequence("F2"), self, self._toggle_text_window)
@@ -2190,6 +2212,23 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
             shortcut.activated.connect(self._on_free_key)
         self.command_line.echo(tr("IngeCAD — type a command (L, C, Z, ...)"))
         self._build_mode_toggles()
+
+    def _on_tab(self, text: str, backwards: bool) -> bool:
+        """Tab or Shift+Tab, offered to the running tool with the text
+        typed so far (Tool.on_tab). True if the tool used it."""
+        tool = self.tools.tool
+        if tool is None:
+            return False
+        try:
+            used = bool(tool.on_tab(text, backwards))
+        except Exception as exc:          # noqa: BLE001 - a plugin's tool
+            self.command_line.echo(f"Tab: {type(exc).__name__}: {exc}")
+            return False
+        if used:
+            self.command_line.input.clear()
+            self.tools._preview_now()
+            self.tools.changed.emit()
+        return used
 
     def _on_free_key(self) -> None:
         """A free function key goes to the running tool, if it wants it."""
