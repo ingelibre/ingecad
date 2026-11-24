@@ -2774,6 +2774,8 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         self.history.execute(annotative.SetAnnotationScaleCommand(
             name, viewport=vp, autoscale=self.annoautoscale() > 0))
         self.command_line.echo(tr("Annotation scale: {name}", name=name))
+        # an annotative text is picked and outlined at the scale it shows
+        self.tools._invalidate_geometry()
         self.invalidate_vp_model_cache()
         self.regen_in_memory()
         self._refresh_annotation_controls()

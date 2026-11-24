@@ -35,6 +35,7 @@ import numpy as np
 from ezdxf import bbox as ezbbox
 
 from core import ocs
+from core.mtext_frame import mtext_quad
 
 # Types ezdxf can turn into a Path, which we flatten into pick segments.
 PATH_TYPES = frozenset(
@@ -313,37 +314,45 @@ class GeometryIndex:
                                        circles, circle_o, pboxes, pbox_o)
 
     @staticmethod
-    def _text_extents(e):
-        """(x0, y0, x1, y1) respecting an MTEXT's EFFECTIVE height, or None.
+    def _as_shown(e):
+        """An annotative text as the annotation scale shows it: the size and
+        place of that scale's representation, not of the text's own fields."""
+        if e.dxftype() not in ("TEXT", "MTEXT"):
+            return e
+        from core import annotative
 
-        ezdxf's bbox lays the MTEXT out at char_height — for an AutoCAD
-        text whose real height lives in an inline backslash-H code: the attribute
-        holds a residue and the box collapses to a point far smaller than
-        the visible glyphs: clicking the text picked whatever lay behind
-        it. Scale the box about the insert point by effective/attribute.
-        """
+        if not annotative.is_annotative(e):
+            return e
+        try:
+            doc = e.doc
+            if e.dxf.owner != doc.modelspace().block_record_handle:
+                return e
+            rep = annotative.representation_for(
+                e, annotative.current_scale(doc), True)
+            if rep is None:
+                return e
+            return annotative.virtual_representation(e, rep) or e
+        except Exception:
+            return e
+
+    @staticmethod
+    def _text_extents(e):
+        """(x0, y0, x1, y1), or None. An MTEXT's is what its layout covers
+        (core.mtext_frame), not ezdxf's estimate."""
+        e = GeometryIndex._as_shown(e)
+        if e.dxftype() == "MTEXT":
+            quad = None
+            try:
+                quad = mtext_quad(e)
+            except Exception:        # a layout it cannot do: the estimate
+                pass
+            if quad is not None:
+                xs, ys = zip(*quad)
+                return (min(xs), min(ys), max(xs), max(ys))
         box = ezbbox.extents([e], fast=True)
         if not box.has_data:
             return None
-        x0, y0 = box.extmin.x, box.extmin.y
-        x1, y1 = box.extmax.x, box.extmax.y
-        if e.dxftype() == "MTEXT":
-            base = float(e.dxf.get("char_height", 0.0) or 0.0)
-            try:
-                from core.modify import _effective_text_height
-
-                effective = _effective_text_height(e) or base
-            except Exception:
-                effective = base
-            if base > 0 and effective > 0 \
-                    and abs(effective - base) > base * 1e-6:
-                factor = effective / base
-                ins = e.dxf.insert
-                x0 = ins.x + (x0 - ins.x) * factor
-                y0 = ins.y + (y0 - ins.y) * factor
-                x1 = ins.x + (x1 - ins.x) * factor
-                y1 = ins.y + (y1 - ins.y) * factor
-        return (x0, y0, x1, y1)
+        return (box.extmin.x, box.extmin.y, box.extmax.x, box.extmax.y)
 
     @staticmethod
     def _text_box_segments(e, oid, segs, seg_o) -> bool:
@@ -527,24 +536,43 @@ class GeometryIndex:
         kind = e.dxftype()
         if kind not in ("TEXT", "MTEXT", "ATTDEF", "ATTRIB"):
             return None
+        e = GeometryIndex._as_shown(e)
         try:
             if kind == "MTEXT":
                 angle = float(e.get_rotation())
-            else:
-                angle = float(e.dxf.get("rotation", 0.0))
+                if abs(math.remainder(angle, 90.0)) < 1e-6:
+                    return None
+                quad = mtext_quad(e)
+                return None if quad is None else np.array(quad)
+            angle = float(e.dxf.get("rotation", 0.0))
+            halign = e.dxf.get("halign", 0)
+            justified = (halign or e.dxf.get("valign", 0)) \
+                and e.dxf.hasattr("align_point")
+            pivot = e.dxf.align_point if justified else e.dxf.insert
+            spread = None
+            if justified and halign in (3, 5):
+                # Aligned and Fit run from one point to the other: that is
+                # their angle, whatever the rotation field says
+                pivot = e.dxf.insert
+                spread = e.dxf.align_point - pivot
+                if spread.magnitude < 1e-12:
+                    spread = None
+                else:
+                    angle = spread.angle_deg
             if abs(math.remainder(angle, 90.0)) < 1e-6:
                 return None
             flat = e.copy()
-            if kind == "MTEXT":
-                flat.dxf.discard("text_direction")
-                flat.dxf.rotation = 0.0
-                pivot = e.dxf.insert
-            else:
-                flat.dxf.rotation = 0.0
-                justified = (e.dxf.get("halign", 0) or e.dxf.get("valign", 0)) \
-                    and e.dxf.hasattr("align_point")
-                pivot = e.dxf.align_point if justified else e.dxf.insert
+            flat.dxf.rotation = 0.0
+            if spread is not None:
+                flat.dxf.align_point = pivot + type(pivot)(spread.magnitude, 0)
             extents = GeometryIndex._text_extents(flat)
+            ocs_ = e.ocs()
+            if ocs_.transform:
+                # seen from behind (a mirrored text): OCS counts the angle
+                # the other way round
+                pivot = ocs_.to_wcs(pivot)
+                if e.dxf.extrusion.z < 0:
+                    angle = -angle
         except Exception:
             return None
         if extents is None:
