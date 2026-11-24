@@ -36,7 +36,7 @@ from core.i18n import tr
 from views import file_dialogs
 from views.command_line import CommandLine
 from views.document_tabs import DocumentTabsMixin
-from views.title_bar import TitleBar
+from views.title_bar import TitleBar, own_frame
 from core.version import __version__
 from views.viewport import Viewport
 
@@ -401,7 +401,10 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         self.resize(1280, 800)
         # Own the title bar: the system one follows the desktop's light theme
         # on GNOME/Wayland and cannot be forced dark (see views/title_bar.py).
-        self.setWindowFlag(Qt.FramelessWindowHint, True)
+        # Windows keeps its own: maximized without one, it hid the menus.
+        self._own_frame = own_frame()
+        if self._own_frame:
+            self.setWindowFlag(Qt.FramelessWindowHint, True)
 
         self.viewport = Viewport(self)
         # the drawing tabs on top of the canvas (#71): views/document_tabs.py
@@ -416,7 +419,8 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         header_layout = QVBoxLayout(header)
         header_layout.setContentsMargins(0, 0, 0, 0)
         header_layout.setSpacing(0)
-        header_layout.addWidget(TitleBar(self))
+        if self._own_frame:
+            header_layout.addWidget(TitleBar(self))
         header_layout.addWidget(self._menu_bar)
         self.setMenuWidget(header)
 
@@ -1374,6 +1378,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         # status bar's size grip still works as usual.
         if (
             native
+            and self._own_frame
             and event.type() == QEvent.MouseButtonPress
             and event.button() == Qt.LeftButton
             and not self.isMaximized()
@@ -4056,7 +4061,8 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
             return                 # a dock hidden by the window's own deletion
         edge = view.mapTo(self, QPoint(view.width(), 0))
         x = edge.x() - btn.width() // 2
-        margin = 0 if self.isMaximized() else self.RESIZE_MARGIN
+        margin = (0 if self.isMaximized() or not self._own_frame
+                  else self.RESIZE_MARGIN)
         x = max(0, min(x, self.width() - btn.width() - margin))
         y = edge.y() + (view.height() - btn.height()) // 2
         btn.move(x, max(0, y))

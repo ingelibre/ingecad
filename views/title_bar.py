@@ -7,14 +7,45 @@ On GNOME/Wayland the Qt decoration plugins color the title bar from the
 forces a light bar no matter what the app palette says. The only way to keep
 the chrome dark everywhere is to own the bar: frameless window + this widget.
 Dragging and snapping stay native through QWindow.startSystemMove().
+
+Windows keeps the system's frame (see :func:`own_frame`), which Qt paints
+dark there to match the application's color scheme.
 """
 from __future__ import annotations
+
+import os
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QToolButton, QWidget
 
+from core import paths
+
 HEIGHT = 34
+
+#: ``own`` or ``system`` forces that frame on any platform: a tester's A/B
+#: switch (the same build with and without the bar), not a user setting.
+ENV_FRAME = "INGECAD_FRAME"
+
+
+def own_frame() -> bool:
+    """Does the main window draw its own title bar, without a system frame?
+
+    Everywhere but on Windows. There a frameless window is a WS_POPUP, and
+    maximized it can cover the whole monitor (an auto-hidden taskbar leaves
+    the work area as large as the screen). A window with an OpenGL surface
+    that does so can be taken for full screen, and no other window of the
+    application is then composed above it ("Fullscreen OpenGL Based Windows"
+    in Qt's notes on Windows). It is the best explanation so far of the
+    menus that opened and were never seen (#79, #101): measured by a
+    reporter, not yet cured on a Windows machine. With the system's frame
+    the surface leaves the title bar out, so it cannot cover the monitor.
+    """
+    forced = os.environ.get(ENV_FRAME, "").strip().lower()
+    if forced in ("own", "system"):
+        return forced == "own"
+    return not paths.on_windows()
+
 
 _STYLE = """
 TitleBar {

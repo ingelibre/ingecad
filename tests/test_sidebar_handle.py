@@ -85,7 +85,8 @@ def test_the_handle_sits_on_the_resize_line_and_folds_the_sidebar(qapp,
         # the drawing takes the room; the handle waits at the window's edge,
         # clear of the frameless window's resize margin, still clickable
         assert btn.isVisible()
-        assert btn.geometry().right() < win.width() - win.RESIZE_MARGIN + 1
+        margin = win.RESIZE_MARGIN if win._own_frame else 0
+        assert btn.geometry().right() < win.width() - margin + 1
         assert btn.geometry().right() > win.width() - 40
 
         _click(qapp, win)
