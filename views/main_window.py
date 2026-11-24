@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
-from PySide6.QtCore import (QEvent, QPoint, QSettings, Qt,
+from PySide6.QtCore import (QEvent, QPoint, QSettings, QSize, Qt,
                             QThread, QTimer, Signal)
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence
 from PySide6.QtWidgets import (
@@ -36,7 +36,7 @@ from core.i18n import tr
 from views import file_dialogs
 from views.command_line import CommandLine
 from views.document_tabs import DocumentTabsMixin
-from views.title_bar import TitleBar
+from views.title_bar import TitleBar, own_frame
 from core.version import __version__
 from views.viewport import Viewport
 
@@ -401,7 +401,10 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         self.resize(1280, 800)
         # Own the title bar: the system one follows the desktop's light theme
         # on GNOME/Wayland and cannot be forced dark (see views/title_bar.py).
-        self.setWindowFlag(Qt.FramelessWindowHint, True)
+        # Windows keeps its own: maximized without one, it hid the menus.
+        self._own_frame = own_frame()
+        if self._own_frame:
+            self.setWindowFlag(Qt.FramelessWindowHint, True)
 
         self.viewport = Viewport(self)
         # the drawing tabs on top of the canvas (#71): views/document_tabs.py
@@ -416,7 +419,8 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         header_layout = QVBoxLayout(header)
         header_layout.setContentsMargins(0, 0, 0, 0)
         header_layout.setSpacing(0)
-        header_layout.addWidget(TitleBar(self))
+        if self._own_frame:
+            header_layout.addWidget(TitleBar(self))
         header_layout.addWidget(self._menu_bar)
         self.setMenuWidget(header)
 
@@ -444,6 +448,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         self._build_sidebar()
         self._build_toolbars()
         self._restore_toolbars()
+        self.refresh_toolbar_icons()
         self.plugins.activate_enabled()
         self.viewport.cursorMoved.connect(self._on_cursor_moved)
 
@@ -864,6 +869,25 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
 
         return self._set_int_pref(args, vp_prefs.SETTING_CURSORSIZE, 1, 100,
                                    "CURSORSIZE", vp_prefs.cursorsize())
+
+    def _cmd_ucsicon(self, *args) -> Prompt | None:
+        """UCSICON (p. 1982): show or hide the UCS icon. IngeCAD keeps it
+        per user, as the grid, and has its ON and OFF only."""
+        from views import viewport as vp_prefs
+
+        answer = str(args[0]).strip().upper() if args else ""
+        if not answer:
+            current = "ON" if self.viewport.ucsicon_on else "OFF"
+            return Prompt(
+                tr("Enter an option [ON/OFF] <{current}>:", current=current),
+                lambda value: self._cmd_ucsicon(value)
+                if str(value).strip() else None)
+        if answer not in ("ON", "OFF", "1", "0"):
+            self.command_line.echo(tr("Invalid option keyword."))
+            return self._cmd_ucsicon()
+        QSettings().setValue(vp_prefs.SETTING_UCSICON, answer in ("ON", "1"))
+        self.viewport.refresh_ucs_prefs()
+        return None
 
     def _cmd_pickbox(self, *args) -> Prompt | None:
         """PICKBOX (p. 2452): the object selection target, in pixels."""
@@ -1396,6 +1420,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         # status bar's size grip still works as usual.
         if (
             native
+            and self._own_frame
             and event.type() == QEvent.MouseButtonPress
             and event.button() == Qt.LeftButton
             and not self.isMaximized()
@@ -3525,6 +3550,15 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         self._build_props_toolbar()
         self._build_blockedit_toolbar()
 
+    def refresh_toolbar_icons(self) -> None:
+        """Options' toolbar icon size, on every bar docked or floating; a
+        bar added later (a plugin's) takes it from the window."""
+        from views import icons
+
+        size = icons.toolbar_icon_size()
+        if self.iconSize() != QSize(size, size):
+            self.setIconSize(QSize(size, size))
+
     #: The core toolbars the user can turn off and on (right click on any
     #: bar); the Block Editor's comes and goes with BEDIT on its own.
     _USER_TOOLBARS = ("draw_toolbar", "modify_toolbar", "standard_toolbar",
@@ -4207,7 +4241,8 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
             return                 # a dock hidden by the window's own deletion
         edge = view.mapTo(self, QPoint(view.width(), 0))
         x = edge.x() - btn.width() // 2
-        margin = 0 if self.isMaximized() else self.RESIZE_MARGIN
+        margin = (0 if self.isMaximized() or not self._own_frame
+                  else self.RESIZE_MARGIN)
         x = max(0, min(x, self.width() - btn.width() - margin))
         y = edge.y() + (view.height() - btn.height()) // 2
         btn.move(x, max(0, y))
@@ -4645,6 +4680,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         d.register("PICKSTYLE", self._cmd_pickstyle)
         d.register("VIEWRES", self._cmd_viewres)
         d.register("CURSORSIZE", self._cmd_cursorsize)
+        d.register("UCSICON", self._cmd_ucsicon)
         d.register("PICKBOX", self._cmd_pickbox)
         d.register("DSETTINGS", lambda *a: self._drafting_settings(0))
         d.register("OSNAP", lambda *a: self._osnap_settings())
@@ -4929,6 +4965,18 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         self.history.execute(command)
         self.refresh_space_placement()
         self._vp_view_changed_by_command()
+        return True
+
+    def vp_zoom_extents(self) -> bool:
+        """The wheel's double-click while a viewport is active: ZOOM Extents
+        of the model inside it. False when there is none, or it is locked
+        (the canvas then fits the sheet)."""
+        from core import layouts as layout_ops
+
+        vp = self._active_vp
+        if vp is None or not vp.is_alive or layout_ops.is_viewport_locked(vp):
+            return False
+        self._zoom_option("E")
         return True
 
     def cycle_active_viewport(self) -> None:

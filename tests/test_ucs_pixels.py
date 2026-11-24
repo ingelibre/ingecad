@@ -75,3 +75,27 @@ def test_the_axes_turn_with_the_ucs(win):
     assert _red_axis_angle(viewport) == pytest.approx(30, abs=0.5)
     _type(win, "UCS", "")                            # back to World
     assert abs(_red_axis_angle(viewport)) < 0.5
+
+
+def test_the_axis_lines_turned_off_leave_the_screen(win):
+    from PySide6.QtCore import QSettings
+
+    from views import viewport as vp
+
+    viewport = win.viewport
+    viewport.view.zoom_extents(-50, -50, 50, 50)
+
+    def red() -> int:
+        img = viewport.grabFramebuffer().convertToFormat(QImage.Format_RGB888)
+        rows = np.frombuffer(img.constBits(), np.uint8).reshape(
+            img.height(), img.bytesPerLine())[:, :img.width() * 3]
+        pixels = rows.reshape(img.height(), img.width(), 3).astype(int)
+        return int(np.all(np.abs(pixels - AXIS_X) <= 8, axis=2).sum())
+
+    _red_axis_angle(viewport)                       # it is there
+    QSettings().setValue(vp.SETTING_AXES, False)
+    try:
+        viewport.refresh_ucs_prefs()
+        assert red() < 20
+    finally:
+        QSettings().remove(vp.SETTING_AXES)

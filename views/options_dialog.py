@@ -42,8 +42,9 @@ from PySide6.QtWidgets import (
 )
 
 from core.i18n import tr
+from core.prefs import bool_pref as _bool_setting
 from render import backend
-from views import apertures, file_dialogs
+from views import apertures, file_dialogs, icons
 from views import viewport as viewport_prefs
 
 #: Right-click in the drawing area with nothing selected and no command
@@ -94,11 +95,6 @@ def _int_setting(key: str, default: int) -> int:
         return int(QSettings().value(key, default))
     except (TypeError, ValueError):
         return default
-
-
-def _bool_setting(key: str, default: bool) -> bool:
-    return str(QSettings().value(key, "true" if default else "false")
-               ).lower() not in ("false", "0")
 
 
 class OptionsDialog(QDialog):
@@ -282,6 +278,26 @@ class OptionsDialog(QDialog):
         self.show_grid = QCheckBox(tr("Display grid"), box)
         self.show_grid.setChecked(bool(self.window.viewport.grid_on))
         inner.addWidget(self.show_grid)
+        self.show_ucsicon = QCheckBox(tr("Display the UCS icon"), box)
+        self.show_ucsicon.setChecked(bool(self.window.viewport.ucsicon_on))
+        self.show_ucsicon.setToolTip(
+            tr("UCSICON: the X and Y arrows at the origin, or in the corner "
+               "when the origin is out of view."))
+        inner.addWidget(self.show_ucsicon)
+        self.show_axes = QCheckBox(tr("Display the X and Y axis lines"), box)
+        self.show_axes.setChecked(bool(self.window.viewport.axes_on))
+        inner.addWidget(self.show_axes)
+        row = QHBoxLayout()
+        row.addWidget(QLabel(tr("Toolbar icon size:"), box))
+        self.toolbar_icons = QComboBox(box)
+        for label, size in zip((tr("Small"), tr("Normal"), tr("Large"),
+                                tr("Extra large")), icons.TOOLBAR_SIZES):
+            self.toolbar_icons.addItem(f"{label} ({size} px)", size)
+        self.toolbar_icons.setCurrentIndex(
+            self.toolbar_icons.findData(icons.toolbar_icon_size()))
+        row.addWidget(self.toolbar_icons)
+        row.addStretch(1)
+        inner.addLayout(row)
         self.vsync = QCheckBox(
             tr("Wait for the screen refresh (no tearing)"), box)
         self.vsync.setChecked(_bool_setting(SETTING_VSYNC, True))
@@ -502,6 +518,14 @@ class OptionsDialog(QDialog):
         viewport = self.window.viewport
         viewport.lwt_on = self.show_lwt.isChecked()
         viewport.grid_on = self.show_grid.isChecked()
+        settings.setValue(icons.SETTING_TOOLBAR_ICON,
+                          self.toolbar_icons.currentData())
+        self.window.refresh_toolbar_icons()
+        settings.setValue(viewport_prefs.SETTING_UCSICON,
+                          self.show_ucsicon.isChecked())
+        settings.setValue(viewport_prefs.SETTING_AXES,
+                          self.show_axes.isChecked())
+        viewport.refresh_ucs_prefs()
         settings.setValue(SETTING_LWT, viewport.lwt_on)
         settings.setValue(SETTING_GRID, viewport.grid_on)
         settings.setValue(SETTING_VSYNC, self.vsync.isChecked())

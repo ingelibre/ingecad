@@ -36,10 +36,10 @@ from PySide6.QtOpenGL import (
     QOpenGLVertexArrayObject,
 )
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
-from PySide6.QtWidgets import QRubberBand
+from PySide6.QtWidgets import QApplication, QRubberBand
 
 from core.paths import app_root
-from core.prefs import int_pref
+from core.prefs import bool_pref, int_pref
 from render.batches import (THICK_DTYPE, VERTEX_DTYPE, Batch, Scene,
                             construction_extensions)
 from render.view import ViewTransform2D
@@ -79,6 +79,12 @@ CURSORSIZE_DEFAULT = 100
 #: Crosshair colour. Empty means "follow the background", which is what the
 #: canvas did before there was a choice: light over dark, dark over paper.
 SETTING_CROSSHAIR_COLOR = "display/crosshair_color"
+
+
+#: UCSICON: the X/Y arrows. And the axis lines through the origin, which are
+#: drawn with the grid off too. Both per user, like the grid.
+SETTING_UCSICON = "display/ucsicon"
+SETTING_AXES = "display/axes"
 
 
 #: ZOOMFACTOR (p. 2741): how much one wheel notch zooms, 3-100, AutoCAD's
@@ -315,11 +321,14 @@ class Viewport(QOpenGLWidget):
         self._pickbox_px = PICKBOX_DEFAULT
         self.refresh_cursor_prefs()
         self._grip_hover = None  # grip under the cursor, if any
+        self._wheel_press = None     # where the wheel was last pressed
+        self._wheel_panned = False   # ... and whether that press was a drag
         self._pan_mode = False   # interactive PAN command (open-hand cursor)
         # Status-bar drafting aids: GRID (F7) draws the reference grid under
         # the drawing; LWT toggles on-screen lineweight display.
         self.grid_on = False
         self.lwt_on = True
+        self.refresh_ucs_prefs()
         self._grid_buf = None    # (vao, vbo, count, key) — rebuilt on view change
         self._xline_buf = None   # (vao, vbo, count, key, origin) — see _draw_construction
         # Interactive tool hook (ToolController): hover/click/preview/markers.
@@ -1049,9 +1058,7 @@ class Viewport(QOpenGLWidget):
         if self.grid_on:
             self._draw_grid(gl)
 
-        if not on_paper:
-            # World axes are a model-space reference; on a layout tab they
-            # would just streak across the sheet.
+        if self._shows_axes(on_paper):
             # the UCS's axes (#91), as the grid and the icon follow it
             frame = self._ucs()
             if getattr(self, "_axes_angle", 0.0) != frame.angle:
@@ -2116,6 +2123,8 @@ class Viewport(QOpenGLWidget):
         When the origin is outside the view, the icon anchors to the lower-left
         corner (AutoCAD's off-origin behavior).
         """
+        if not self.ucsicon_on:
+            return
         frame = self._ucs()
         ox, oy = self.view.world_to_screen(frame.ox, frame.oy)
         margin = 40
@@ -2204,6 +2213,17 @@ class Viewport(QOpenGLWidget):
             return getter() if getter else "idle"
         except Exception:
             return "idle"
+
+    def refresh_ucs_prefs(self) -> None:
+        """Re-read whether the UCS icon and the axis lines are shown."""
+        self.ucsicon_on = bool_pref(SETTING_UCSICON, True)
+        self.axes_on = bool_pref(SETTING_AXES, True)
+        self.update()
+
+    def _shows_axes(self, on_paper: bool) -> bool:
+        """World axes are a model-space reference; on a layout tab they
+        would just streak across the sheet."""
+        return self.axes_on and not on_paper
 
     def refresh_cursor_prefs(self) -> None:
         """Re-read CURSORSIZE, the crosshair colour and PICKBOX."""
@@ -2311,6 +2331,8 @@ class Viewport(QOpenGLWidget):
             return
         if event.button() == Qt.MiddleButton:
             self._panning = True
+            self._wheel_press = event.position()
+            self._wheel_panned = False
             self._last_pos = event.position()
             self._set_soft_cursor("closed_hand")
             self.update()
@@ -2438,6 +2460,11 @@ class Viewport(QOpenGLWidget):
         if self._panning and not (event.buttons()
                                   & (Qt.MiddleButton | Qt.LeftButton)):
             self._panning = False
+        if (self._wheel_press is not None
+                and event.buttons() & Qt.MiddleButton
+                and (pos - self._wheel_press).manhattanLength()
+                >= QApplication.startDragDistance()):
+            self._wheel_panned = True       # a hand's jitter is still a click
         if self._pan_mode:
             if self._panning:
                 delta = pos - self._last_pos
@@ -2543,7 +2570,24 @@ class Viewport(QOpenGLWidget):
                 wx, wy = self.view.screen_to_world(pos.x(), pos.y())
                 window.on_canvas_double_click(wx, wy)
                 return
+        if event.button() == Qt.MiddleButton:
+            # The second press of the wheel fits the drawing and still
+            # starts a pan, so holding it drags as ever. A first press that
+            # panned was a stroke, not a click: nothing to fit.
+            panned = self._wheel_panned
+            self.mousePressEvent(event)
+            if not panned and self._panning:
+                self._wheel_zoom_extents()
+            return
         super().mouseDoubleClickEvent(event)
+
+    def _wheel_zoom_extents(self) -> None:
+        """Double-click on the wheel (#149): the model, the sheet, or the
+        model inside the active viewport -- a locked one keeps its view and
+        the sheet is fitted, as with the wheel's zoom."""
+        window = self._mspace_window()
+        if window is None or not window.vp_zoom_extents():
+            self.zoom_extents()
 
     def _mspace_window(self):
         """The MainWindow iff MSPACE is active (wheel/pan go to the vp)."""
