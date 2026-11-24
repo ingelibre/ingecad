@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import base64
 import math
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -123,6 +124,10 @@ def call(host, name: str, args: Optional[dict] = None,
     document = getattr(host, "document", None)
     if document is None:
         return {"error": "no drawing is open"}
+    history = host.history
+    session = _session(host)
+    mark = history.depth
+    said: list = []                          # what cancelled dialogs said
     try:
         expected = args.pop("expected_revision", None)
         if tool.mutates and expected is not None \
@@ -135,17 +140,61 @@ def call(host, name: str, args: Optional[dict] = None,
             if question and (confirm is None or not confirm(question)):
                 raise ToolError("the user declined: " + question)
         host.command_line.echo(tr("AI: {tool}", tool=name))
-        result = tool.handler(host, **args)
-    except ToolError as exc:
-        return {"error": str(exc), "revision": document.revision}
-    except TypeError as exc:                 # arguments the schema refuses
-        return {"error": f"bad arguments for {name}: {exc}",
-                "revision": document.revision}
+        from core.ai import quiet
+
+        _CONFIRM.append(confirm)
+        try:
+            with quiet.no_dialogs() as said:
+                result = tool.handler(host, **args)
+        finally:
+            _CONFIRM.pop()
+    except Exception as exc:                 # noqa: BLE001 -- told to the model
+        # a tool that gave up half-way leaves nothing behind -- in ITS
+        # drawing: one that opened another has not touched this one's steps
+        if tool.mutates and _session(host) is session \
+                and history.depth > mark:
+            plugin_context(host).undo_to(mark)
+        if isinstance(exc, ToolError):
+            reason = str(exc)
+        elif isinstance(exc, TypeError):     # arguments the schema refuses
+            reason = f"bad arguments for {name}: {exc}"
+        else:
+            import logging
+
+            logging.getLogger(__name__).exception("the AI tool %s failed", name)
+            reason = f"{name} failed: {type(exc).__name__}: {exc}"
+        if said:
+            reason += " (IngeCAD said: " + " / ".join(said) + ")"
+        return {"error": reason, "revision": host.document.revision}
     if isinstance(result, Image):
         return result
     result = dict(result or {})
+    if said:
+        result["messages"] = list(said)
     result["revision"] = host.document.revision
     return result
+
+
+#: who asks the user, for the calls running now (a tool that only learns
+#: half-way that it needs a yes: run_command). Last one is the innermost.
+_CONFIRM: list = []
+
+
+def ask_user(question: str) -> None:
+    """The user's yes to ``question``, or a ToolError."""
+    from core.ai import quiet
+
+    confirm = _CONFIRM[-1] if _CONFIRM else None
+    with quiet.letting_dialogs():
+        if confirm is None or not confirm(question):
+            raise ToolError("the user declined: " + question)
+
+
+def _session(host):
+    """The drawing tab in front (views.document_tabs), or the document of a
+    host without tabs."""
+    current = getattr(host, "current_session", None)
+    return current() if current is not None else host.document
 
 
 class Turn:
@@ -161,18 +210,48 @@ class Turn:
         self.host = host
         self.name = name
         self._since = 0
+        self._outer = None
 
     def __enter__(self) -> "Turn":
-        self._since = len(self.host.history._undo)
+        self._outer = getattr(self.host, "_ai_turn", None)
+        self.host._ai_turn = self
+        self.mark()
         return self
 
-    def __exit__(self, *exc) -> None:
+    def mark(self) -> None:
+        """What comes after belongs to this turn."""
+        self._since = len(self.host.history._undo)
+
+    def fold(self) -> None:
+        """What came since the mark becomes one step."""
         history = self.host.history
         # an undo inside the turn may have taken the stack below the start
-        self.host.history.fold(min(self._since, len(history._undo)), self.name)
+        history.fold(min(self._since, len(history._undo)), self.name)
+
+    def __exit__(self, *exc) -> None:
+        self.host._ai_turn = self._outer
+        self.fold()
         changed = getattr(getattr(self.host, "tools", None), "changed", None)
         if changed is not None:
             changed.emit()
+
+
+@contextmanager
+def changing_drawing(host):
+    """Around a switch to another drawing: every turn under way folds what
+    it did in the one it leaves -- the history is per drawing -- and starts
+    counting in the other."""
+    turns, turn = [], getattr(host, "_ai_turn", None)
+    while turn is not None:
+        turns.append(turn)
+        turn = turn._outer
+    for turn in turns:                       # innermost first
+        turn.fold()
+    try:
+        yield
+    finally:
+        for turn in turns:
+            turn.mark()
 
 
 # -- plugins' tools (PluginSpec.ai_tools, plugin contract level 3) -------------
@@ -227,7 +306,7 @@ def unregister_plugin_tools(owner: str) -> None:
         del _PLUGIN_TOOLS[owner]
 
 
-def _plugin_context(host):
+def plugin_context(host):
     from core.plugins import PluginContext
 
     line = getattr(host, "command_line", None)
@@ -237,7 +316,7 @@ def _plugin_context(host):
 
 def _plugin_handler(handler):
     def run(host, **args):
-        return handler(_plugin_context(host), **args)
+        return handler(plugin_context(host), **args)
     return run
 
 
@@ -246,7 +325,7 @@ def _plugin_confirm(confirm_text):
         return None
 
     def ask(host, args):
-        return confirm_text(_plugin_context(host), args)
+        return confirm_text(plugin_context(host), args)
     return ask
 
 
@@ -801,3 +880,7 @@ def export_pdf(host, path, paper="A4", landscape=True):
     printer = pdf_out.make_pdf_printer(str(target), paper, bool(landscape))
     pdf_out.plot(host.document, printer)
     return {"exported": str(target)}
+
+
+# the rest of the catalogue registers itself here
+from core.ai import documents  # noqa: E402,F401

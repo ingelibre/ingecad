@@ -4219,8 +4219,8 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
             self._assistant_panel = None
 
     def sync_mcp(self, announce: bool = False) -> None:
-        """Serve the MCP bridge or not, as the setting says. Only one
-        window of the user serves it; another one stays quiet."""
+        """Serve the MCP bridge or not, as the setting says: each window
+        of the user serves its own drawings."""
         from views import ai_panel
 
         bridge = self._mcp_bridge
@@ -4233,8 +4233,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
                     bridge.deleteLater()
                     if announce:
                         self.command_line.echo(tr(
-                            "Another IngeCAD window already serves the MCP "
-                            "bridge."))
+                            "The MCP bridge could not start."))
                     return
                 self._mcp_bridge = bridge
             if announce:

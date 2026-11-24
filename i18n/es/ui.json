@@ -2187,7 +2187,7 @@
   "The AI assistant is off. Turn it on in Options > AI Assistant.": "El asistente de IA está apagado. Actívelo en Opciones > Asistente de IA.",
   "Ollama (local)": "Ollama (local)",
   "Custom (OpenAI-compatible)": "Personalizado (compatible con OpenAI)",
-  "Another IngeCAD window already serves the MCP bridge.": "Otra ventana de IngeCAD ya sirve el puente MCP.",
+  "The MCP bridge could not start.": "El puente MCP no pudo arrancar.",
   "MCP bridge on.": "Puente MCP encendido.",
   "MCP bridge off.": "Puente MCP apagado.",
   "Serve the drawing to MCP clients (MCPSTART / MCPSTOP)": "Servir el dibujo a clientes MCP (MCPSTART / MCPSTOP)",
