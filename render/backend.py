@@ -1405,13 +1405,21 @@ def _draw_viewport_borders(layout, context, backend) -> None:
     heuristic exactly, so borders and content always agree on which
     viewports exist — including skipping the unreliable "main" viewport
     that represents the paper view itself.
+
+    A viewport on a layer that is off, frozen or (plotting) not plotted
+    keeps its content and loses its frame: putting them on a layer of their
+    own and turning it off is how drafters hide the frames (#146).
     """
+    from ezdxf.lldxf.validator import make_table_key
     from ezdxf.math import Vec2
 
     from core.layouts import visible_viewports
 
     for vp in visible_viewports(layout):
         try:
+            own_layer = context.layers.get(make_table_key(vp.dxf.layer))
+            if own_layer is not None and not own_layer.is_visible:
+                continue
             properties = context.resolve_all(vp)
             cx, cy = vp.dxf.center.x, vp.dxf.center.y
             hw, hh = vp.dxf.width / 2.0, vp.dxf.height / 2.0
