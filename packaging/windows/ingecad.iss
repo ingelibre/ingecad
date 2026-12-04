@@ -64,6 +64,8 @@ Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 Name: "french"; MessagesFile: "compiler:Languages\French.isl"
 Name: "portuguese"; MessagesFile: "compiler:Languages\Portuguese.isl"
 Name: "czech"; MessagesFile: "compiler:Languages\Czech.isl"
+; Korean.isl ships with Inno Setup 6.3 and later.
+Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"
 
 [CustomMessages]
 english.FileAssociations=Open with IngeCAD on double-click:
@@ -91,6 +93,11 @@ czech.DwgDefault=Výkresy AutoCAD (.dwg)
 czech.DxfDefault=Výměnné soubory (.dxf)
 czech.DwgDocument=Výkres AutoCAD (IngeCAD)
 czech.DxfDocument=Výkres DXF (IngeCAD)
+korean.FileAssociations=더블 클릭하면 IngeCAD로 열기:
+korean.DwgDefault=AutoCAD 도면 (.dwg)
+korean.DxfDefault=도면 교환 파일 (.dxf)
+korean.DwgDocument=AutoCAD 도면 (IngeCAD)
+korean.DxfDocument=DXF 도면 (IngeCAD)
 
 [Tasks]
 Name: "dwgdefault"; Description: "{cm:DwgDefault}"; GroupDescription: "{cm:FileAssociations}"
