@@ -2930,7 +2930,7 @@ class ToolController(QObject):
             self._note_point(point)
             final = self._modifier_take(point)
             if final is not None:
-                self.tool.on_point(final)
+                self._tool_point(final)
             self.changed.emit()
             return
         tangent_pick = getattr(self.tool, "on_tangent_pick", None)
@@ -2962,7 +2962,7 @@ class ToolController(QObject):
         snapped = self.snap_hit
         self.tool.last_snap = (snapped if snapped is not None
                                and (snapped.x, snapped.y) == tuple(point) else None)
-        self.tool.on_point(point)
+        self._tool_point(point)
         self.clear_tracking()          # AutoCAD releases the acquired points with the point
         # The step may have made a preview possible (the second origin of a
         # dimension): build it now, not on the next mouse move -- in between
@@ -3784,7 +3784,13 @@ class ToolController(QObject):
             if modifier is not None:
                 self.start_point_modifier(modifier)
                 return True
-        if self.tool.on_option(stripped):
+        try:
+            consumed = self.tool.on_option(stripped)
+        except Exception as exc:          # noqa: BLE001 - a plugin's tool
+            self.window.command_line.echo(f"{type(exc).__name__}: {exc}")
+            self.changed.emit()
+            return True                    # answered: never read again as a point
+        if consumed:
             self._preview_now()        # a Text/Angle/Horizontal option changes the picture
             self.changed.emit()
             return True
@@ -3850,11 +3856,11 @@ class ToolController(QObject):
             if final is None:
                 self.changed.emit()
                 return True
-            self.tool.on_point(final)
+            self._tool_point(final)
             self.changed.emit()
             return True
         self.tool.last_snap = None       # a typed point is tied to nothing
-        self.tool.on_point((point.x, point.y))
+        self._tool_point((point.x, point.y))
         self.changed.emit()
         return True
 
@@ -3894,7 +3900,20 @@ class ToolController(QObject):
     def preview_segments(self):
         if self.tool is None or self._cursor is None:
             return []
-        return self.tool.preview_segments(self.resolved_point(*self._cursor))
+        try:
+            return self.tool.preview_segments(self.resolved_point(*self._cursor))
+        except Exception:                   # noqa: BLE001 - a plugin's tool
+            # called from paintEvent: a raise there would fail every repaint
+            return []
+
+    def _tool_point(self, point) -> None:
+        """Give the running tool a point. A plugin's tool that raises is
+        reported on the command line, as its keys and selection steps are,
+        instead of escaping into the Qt event handler half-way through."""
+        try:
+            self.tool.on_point(point)
+        except Exception as exc:          # noqa: BLE001 - a plugin's tool
+            self.window.command_line.echo(f"{type(exc).__name__}: {exc}")
 
     def tool_overlay(self) -> dict:
         """The running tool's :meth:`Tool.overlay` at the cursor."""
