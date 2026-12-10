@@ -63,6 +63,28 @@ def test_an_old_style_polyline_snaps_like_a_lwpolyline():
     assert snap(engine, 5.0, 0.1).kind == "MID"
 
 
+@pytest.mark.parametrize("reverse", [False, True])
+def test_geometric_centre_retains_precision_at_utm_coordinates(reverse):
+    document = Document.new()
+    points = [
+        (278851.6342, 2272043.4911),
+        (278864.1576, 2272041.3805),
+        (278856.1803, 2271994.0480),
+        (278859.4344, 2271993.4996),
+        (278857.2738, 2271980.6804),
+        (278842.5975, 2271982.1532),
+    ]
+    vertices = points[::-1] if reverse else points
+    document.modelspace().add_lwpolyline(vertices, close=True)
+    # Centroid independently computed with decimal arithmetic.
+    expected = (278853.359892497, 2272011.158181089)
+
+    hit = snap(engine_for(document), *expected, threshold=0.2, kinds={"GCE"})
+
+    assert hit is not None and hit.kind == "GCE"
+    assert (hit.x, hit.y) == pytest.approx(expected, rel=0, abs=1e-6)
+
+
 # -- ellipse -------------------------------------------------------------------
 
 def test_an_ellipse_offers_centre_quadrants_and_nearest():
