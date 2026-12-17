@@ -56,11 +56,19 @@ def _warm(win) -> None:
     """Let the live model scene the activation started finish landing."""
     from PySide6.QtWidgets import QApplication
 
-    worker = getattr(win, "_vp_live_worker", None)
-    if worker is not None:
-        worker.wait()
-    for _ in range(5):
-        QApplication.processEvents()
+    # The sheet's own regen starts another live build as it lands, so one
+    # wait is not enough: on a slow machine the drag began with that one
+    # still running, and a tick then bakes nothing (CI, 2026-12-17).
+    for _ in range(20):
+        busy = [w for w in (getattr(win, "_vp_live_worker", None),
+                            win._regen_worker)
+                if w is not None and w.isRunning()]
+        for worker in busy:
+            worker.wait()
+        for _ in range(5):
+            QApplication.processEvents()
+        if not busy and win._regen_worker is None:
+            break
 
 
 @pytest.fixture
