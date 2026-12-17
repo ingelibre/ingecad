@@ -593,6 +593,9 @@ class RevcloudTool(Tool):
             return
         self.ctx.finish()
 
+    def ortho_applies(self) -> bool:
+        return not (self._mode == "Rectangular" and self._pts)      # the opposite corner is free
+
     def on_point(self, point: Point) -> None:
         if self._mode is None:
             # a bare first point starts the default (last) mode

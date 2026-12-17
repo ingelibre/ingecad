@@ -381,6 +381,9 @@ class _BoundaryTool(Tool):
         self._stage = "corner1"
         self.prompt("Specify first corner:")
 
+    def ortho_applies(self) -> bool:
+        return self._stage != "corner2"      # the opposite corner is free
+
     def on_point(self, point) -> None:
         if self._stage == "corner1":
             self._corner = (point[0], point[1])

@@ -1283,6 +1283,9 @@ class MTextTool(Tool):
         self._first = None
         self.prompt("MTEXT Specify first corner:")
 
+    def ortho_applies(self) -> bool:
+        return self._first is None      # the opposite corner is free
+
     def on_point(self, point: Point) -> None:
         if self._first is None:
             self._first = point

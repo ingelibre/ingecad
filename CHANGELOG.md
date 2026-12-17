@@ -20,6 +20,9 @@ with more than one sheet.
   repaired when they are opened; save them again to keep the repair.
 - **A sheet prints even when one of its objects cannot be drawn.** The
   object is skipped; before, it stopped the whole plot or PDF.
+- **With ORTHO on, the second corner of a window can be picked again** in
+  PLOT's Window and ZOOM Window, which refused every point, and MTEXT's
+  box, REVCLOUD's rectangle and the plugins' grids are no longer flattened.
 
 ## v0.8.0 — 2026-11-10
 
