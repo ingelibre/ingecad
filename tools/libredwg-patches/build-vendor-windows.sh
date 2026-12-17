@@ -47,7 +47,9 @@ tar xzf "libiconv-$ICONV.tar.gz"
 echo "==> LibreDWG $VERSION + IngeCAD patches"
 TARBALL="libredwg-$VERSION.tar.xz"
 if [ ! -f "$TARBALL" ]; then
-    curl -fsSL -O "https://github.com/LibreDWG/libredwg/releases/download/$VERSION/$TARBALL"
+    # our own copy when upstream has taken the pre-release down
+    curl -fsSL -O "https://github.com/LibreDWG/libredwg/releases/download/$VERSION/$TARBALL" ||
+        curl -fsSL -O "https://github.com/tuxiasumari/libredwg/releases/download/src-$VERSION/$TARBALL"
 fi
 echo "$SHA256  $TARBALL" | sha256sum -c -
 SRC="$WORK/libredwg-$VERSION"

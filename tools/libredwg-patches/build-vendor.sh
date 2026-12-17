@@ -32,7 +32,10 @@ cd "$WORK"
 
 if [ ! -f "$TARBALL" ]; then
     echo "==> fetching $TARBALL"
-    curl -fsSL -O "$BASE/$TARBALL"
+    # LibreDWG takes its old pre-releases down (0.14.8597 was gone by
+    # 2026-12-17): our own copy then, held to the same pinned hash.
+    curl -fsSL -O "$BASE/$TARBALL" ||
+        curl -fsSL -O "https://github.com/tuxiasumari/libredwg/releases/download/src-$VERSION/$TARBALL"
 fi
 
 # Verify it. The project publishes dist.sha256 next to the tarball; use the
