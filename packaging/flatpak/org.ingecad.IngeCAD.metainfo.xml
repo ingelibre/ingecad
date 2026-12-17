@@ -86,10 +86,10 @@
     </screenshot>
   </screenshots>
   <releases>
-    <release version="0.8.1" date="2026-11-23">
+    <release version="0.8.1" date="2026-12-17">
       <description>
-        <p>Two fixes. The sheets of a DWG with several sheets open with their viewports on. Since 0.6.7 only the current sheet showed its viewports. Drawings already saved that way are repaired when they are opened. A sheet prints even when one of its objects cannot be drawn.</p>
-        <p xml:lang="es">Dos arreglos. Las láminas de un DWG con varias láminas se abren con sus ventanas gráficas encendidas. Desde la 0.6.7 sólo la lámina actual las mostraba. Los dibujos ya guardados así se reparan al abrirlos. Una lámina se imprime aunque uno de sus objetos no se pueda dibujar.</p>
+        <p>A save that fails leaves the previous drawing as it was, and the version replaced stays next to it as a .bak file. With ORTHO on, the second corner of a plot or zoom window can be picked again. The sheets of a DWG with several sheets open with their viewports on. Since 0.6.7 only the current sheet showed its viewports. Drawings already saved that way are repaired when they are opened. A sheet prints even when one of its objects cannot be drawn.</p>
+        <p xml:lang="es">Si un guardado falla, el dibujo anterior queda como estaba, y la versión reemplazada queda al lado como archivo .bak. Con ORTO activado se puede volver a marcar la segunda esquina de una ventana de impresión o de zoom. Las láminas de un DWG con varias láminas se abren con sus ventanas gráficas encendidas. Desde la 0.6.7 sólo la lámina actual las mostraba. Los dibujos ya guardados así se reparan al abrirlos. Una lámina se imprime aunque uno de sus objetos no se pueda dibujar.</p>
       </description>
     </release>
     <release version="0.8.0" date="2026-11-10">

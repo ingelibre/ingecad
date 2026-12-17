@@ -1,9 +1,9 @@
 # Changelog
 
-## v0.8.1 — 2026-11-23
+## v0.8.1 — 2026-12-17
 
-Saving no longer risks the drawing it replaces, and two fixes for drawings
-with more than one sheet.
+Saving no longer risks the drawing it replaces, the sheets of a DWG keep
+their viewports, and fixes to printing, ORTHO, object snap and undo.
 
 - **A save that fails leaves the previous drawing as it was.** DXF and DWG
   were written straight over the file: a full disk or a converter that
@@ -23,6 +23,10 @@ with more than one sheet.
 - **With ORTHO on, the second corner of a window can be picked again** in
   PLOT's Window and ZOOM Window, which refused every point, and MTEXT's
   box, REVCLOUD's rectangle and the plugins' grids are no longer flattened.
+- **The Geometric Center snap is exact far from the origin**, as in
+  drawings in UTM coordinates.
+- **Undoing MOVE, ROTATE or MIRROR works** on installations without
+  ezdxf's compiled extension.
 
 ## v0.8.0 — 2026-11-10
 
