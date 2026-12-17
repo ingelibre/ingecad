@@ -360,16 +360,22 @@ class SnapEngine:
         """
         if len(points) < 3:
             return
+        # A local origin avoids cancellation in the area and moments when a
+        # small polygon has large coordinates, as in a UTM drawing.
+        origin_x, origin_y = points[0]
         twice_area = 0.0
         cx = cy = 0.0
-        for (x0, y0), (x1, y1) in zip(points, points[1:] + points[:1]):
+        for (ax, ay), (bx, by) in zip(points, points[1:] + points[:1]):
+            x0, y0 = ax - origin_x, ay - origin_y
+            x1, y1 = bx - origin_x, by - origin_y
             cross = x0 * y1 - x1 * y0
             twice_area += cross
             cx += (x0 + x1) * cross
             cy += (y0 + y1) * cross
         if abs(twice_area) < 1e-12:
             return
-        targets.append((cx / (3.0 * twice_area), cy / (3.0 * twice_area),
+        scale = 3.0 * twice_area
+        targets.append((origin_x + cx / scale, origin_y + cy / scale,
                         _TARGET_CODE["GCE"]))
         target_o.append(oid)
 
