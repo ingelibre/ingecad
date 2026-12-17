@@ -2,8 +2,16 @@
 
 ## v0.8.1 — 2026-11-23
 
-Two fixes, for drawings with more than one sheet.
+Saving no longer risks the drawing it replaces, and two fixes for drawings
+with more than one sheet.
 
+- **A save that fails leaves the previous drawing as it was.** DXF and DWG
+  were written straight over the file: a full disk or a converter that
+  stopped halfway could lose both versions. Now the new file is written in
+  full, a DWG is also read back, and only then does it take the place of
+  the old one. A DWG that cannot be read back is not saved over it.
+- **The previous version stays next to the drawing** as `name.bak`; to
+  recover it, rename it to its original extension.
 - **The sheets of a DWG open with their viewports on.** Since 0.6.7,
   opening a DWG with several sheets left the viewports of every sheet but
   the current one off: the sheet showed its title block and nothing in its

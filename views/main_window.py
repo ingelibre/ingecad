@@ -1248,10 +1248,13 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         path = Path(path)
         if path.suffix.lower() != ".dxf":
             path = path.with_suffix(".dxf")
+        from core.safe_save import replacing
+
         doc = self.document.doc
         keep = doc.filename
         try:
-            doc.saveas(path)
+            with replacing(path) as staged:
+                doc.saveas(staged)
         except Exception as exc:          # noqa: BLE001 - reported, not raised
             self.command_line.echo(
                 tr("Cannot export {name}: {error}", name=path.name, error=str(exc)))
@@ -6914,6 +6917,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         if self._save_worker is not None:
             return False           # one save at a time (input is held meanwhile)
         self._autosave_gate()      # never write while the .sv$ is being made
+        replaced = path.exists()
         try:
             engine, warnings = self._save_off_the_ui_thread(path, version)
         except Exception as exc:
@@ -6940,6 +6944,13 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         # check out, tell the user up front (non-blocking) and offer DXF, which
         # is always exact. Never leave a possibly-bad DWG shipped silently.
         if warnings:
+            from core.safe_save import backup_path
+
+            backup = backup_path(path)
+            if replaced and backup.exists():
+                warnings = [*warnings, tr(
+                    "the version before this save is kept in {name}",
+                    name=backup.name)]
             detail = "\n".join(f"• {w}" for w in warnings)
             QMessageBox.warning(
                 self,
