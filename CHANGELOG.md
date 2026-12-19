@@ -37,6 +37,8 @@ their viewports, and fixes to printing, ORTHO, object snap and undo.
 - **Object snaps stay quick on a road plan**, and Intersection always
   answers (#111).
 - **The selection rectangle of a text is where the text is drawn.**
+- **On Windows the menus open with the window maximized** (#79, #101, #168):
+  the main window has the system's own title bar there.
 - **LAYFRZ, LAYTHW, LAYLCK and LAYULK have their icons** in the menu.
 - **An error in a plugin's tool is reported on the command line** instead of
   leaving the window half-way through it (#175).
