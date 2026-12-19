@@ -158,14 +158,14 @@ modules:
     build-commands:
       # prefix INSIDE the build tree: every build-command runs in its own
       # sandbox invocation, so /tmp does not survive between them.
-      - ./configure --disable-shared --disable-bindings --disable-python --prefix=$(pwd)/_prefix > /dev/null
+      - PKG_CONFIG=/usr/bin/true ./configure --disable-shared --disable-bindings --disable-python --prefix=$(pwd)/_prefix > /dev/null
       - make -j $FLATPAK_BUILDER_N_JOBS > /dev/null
       - make install-strip > /dev/null
       - install -Dm755 _prefix/bin/dwg2dxf ${FLATPAK_DEST}/ingecad/vendor/libredwg/bin/dwg2dxf
       - install -Dm755 _prefix/bin/dxf2dwg ${FLATPAK_DEST}/ingecad/vendor/libredwg/bin/dxf2dwg
     sources:
       - type: archive
-        url: https://github.com/LibreDWG/libredwg/releases/download/0.14.8597/libredwg-0.14.8597.tar.xz
-        sha256: af2646681858a78d756cfb9e0eeb6901f61be3d09ae8f56a98e94b1490dec4ed
+        url: https://github.com/LibreDWG/libredwg/releases/download/0.15/libredwg-0.15.tar.xz
+        sha256: fa24ad4798fcb68ac3432bc6658f037a58d094bde764fa2ca32d86a25266b48d
       - type: patch
-        path: ../../tools/libredwg-patches/current/ingecad-vendor-0.14.8597.patch
+        path: ../../tools/libredwg-patches/current/ingecad-vendor-0.15.patch

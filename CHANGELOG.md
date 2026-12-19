@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.8.1 — 2026-12-17
+## v0.8.1 — 2026-12-18
 
 Saving no longer risks the drawing it replaces, the sheets of a DWG keep
 their viewports, and fixes to printing, ORTHO, object snap and undo.
@@ -27,6 +27,23 @@ their viewports, and fixes to printing, ORTHO, object snap and undo.
   drawings in UTM coordinates.
 - **Undoing MOVE, ROTATE or MIRROR works** on installations without
   ezdxf's compiled extension.
+- **Undoing MIRROR puts back the data that plugins store in the object.**
+- **Drawings with Civil 3D objects save as DWG more faithfully**, and more
+  DWG files open in other programs after a save: the DWG converter is now
+  LibreDWG 0.15.
+- **A wide polyline in a block scaled in X only keeps its height** (#145).
+- **The frame of a viewport on a layer that is off is not shown** (#146).
+- **TRIM takes construction lines and rays** by crossing and by fence (#144).
+- **Object snaps stay quick on a road plan**, and Intersection always
+  answers (#111).
+- **The selection rectangle of a text is where the text is drawn.**
+- **LAYFRZ, LAYTHW, LAYLCK and LAYULK have their icons** in the menu.
+- **An error in a plugin's tool is reported on the command line** instead of
+  leaving the window half-way through it (#175).
+- **Terrain:** a damaged or oversized KMZ is reported, and a map tile cut
+  short by the connection is no longer kept as a good one.
+- **Languages:** French and Korean are complete again, Roads speaks both,
+  and the Windows installer speaks Korean.
 
 ## v0.8.0 — 2026-11-10
 

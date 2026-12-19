@@ -1,0 +1,494 @@
+IngeCAD's vendored LibreDWG patches, on top of the 0.15 stable release.
+
+0.15 carries nearly everything the 0.14.8597 stack had (our pull requests,
+merged or redone upstream). What is left is ours, not yet sent upstream; see
+tools/libredwg-patches/README.md, "Current state":
+
+  in_dxf:  an XRECORD's 330 is data (layer groups); DIMENSION_ANG3PT's group
+           16; a proxy's 330/340/350/360 are its object ids
+  proxies: format version packing and clamping, no r2007+ data in an older
+           drawing, object id codes
+  out_dxf: an entity of an unstable class goes out as a proxy
+  encode:  a large entity preview no longer skips its bytes
+  RADIM/DMDIM annotation-scale contexts are stable
+
+diff --git a/include/dwg.h b/include/dwg.h
+index cc6b330..c6cf94f 100644
+--- a/include/dwg.h
++++ b/include/dwg.h
+@@ -12082,6 +12082,8 @@ EXPORT int dwg_setup_ACSH_SPHERE_CLASS (Dwg_Object *obj);
+ EXPORT int dwg_setup_ACSH_TORUS_CLASS (Dwg_Object *obj);
+ EXPORT int dwg_setup_ACSH_WEDGE_CLASS (Dwg_Object *obj);
+ EXPORT int dwg_setup_ALDIMOBJECTCONTEXTDATA (Dwg_Object *obj);
++EXPORT int dwg_setup_DMDIMOBJECTCONTEXTDATA (Dwg_Object *obj);
++EXPORT int dwg_setup_RADIMOBJECTCONTEXTDATA (Dwg_Object *obj);
+ EXPORT int dwg_setup_ASSOC2DCONSTRAINTGROUP (Dwg_Object *obj);
+ EXPORT int dwg_setup_ASSOCDEPENDENCY (Dwg_Object *obj);
+ EXPORT int dwg_setup_ASSOCDIMDEPENDENCYBODY (Dwg_Object *obj);
+@@ -12288,7 +12290,6 @@ EXPORT int dwg_setup_ASSOCARRAYRECTANGULARPARAMETERS (Dwg_Object *obj);
+   EXPORT int dwg_setup_CONTEXTDATAMANAGER (Dwg_Object *obj);
+   EXPORT int dwg_setup_CSACDOCUMENTOPTIONS (Dwg_Object *obj);
+   EXPORT int dwg_setup_CURVEPATH (Dwg_Object *obj);
+-  EXPORT int dwg_setup_DMDIMOBJECTCONTEXTDATA (Dwg_Object *obj);
+   EXPORT int dwg_setup_DYNAMICBLOCKPROXYNODE (Dwg_Object *obj);
+   EXPORT int dwg_setup_GEOMAPIMAGE (Dwg_Object *obj);
+   EXPORT int dwg_setup_MOTIONPATH (Dwg_Object *obj);
+@@ -12296,7 +12297,6 @@ EXPORT int dwg_setup_ASSOCARRAYRECTANGULARPARAMETERS (Dwg_Object *obj);
+   EXPORT int dwg_setup_ORDDIMOBJECTCONTEXTDATA (Dwg_Object *obj);
+   EXPORT int dwg_setup_POINTPATH (Dwg_Object *obj);
+   EXPORT int dwg_setup_RADIMLGOBJECTCONTEXTDATA (Dwg_Object *obj);
+-  EXPORT int dwg_setup_RADIMOBJECTCONTEXTDATA (Dwg_Object *obj);
+   EXPORT int dwg_setup_SUNSTUDY (Dwg_Object *obj);
+   EXPORT int dwg_setup_TVDEVICEPROPERTIES (Dwg_Object *obj);
+   //EXPORT int dwg_setup_ABSHDRAWINGSETTINGS (Dwg_Object *obj);
+diff --git a/src/classes.inc b/src/classes.inc
+index a71f29b..f5252a9 100644
+--- a/src/classes.inc
++++ b/src/classes.inc
+@@ -453,9 +453,9 @@
+   DEBUGGING_CLASS     (ACTION, CONTEXTDATAMANAGER)
+   DEBUGGING_CLASS_DXF (ACTION, ANNOTSCALEOBJECTCONTEXTDATA, ACDB_ANNOTSCALEOBJECTCONTEXTDATA_CLASS)
+   DEBUGGING_CLASS_DXF (ACTION, ANGDIMOBJECTCONTEXTDATA, ACDB_ANGDIMOBJECTCONTEXTDATA_CLASS)
+-  DEBUGGING_CLASS_DXF (ACTION, DMDIMOBJECTCONTEXTDATA, ACDB_DMDIMOBJECTCONTEXTDATA_CLASS)
++  STABLE_CLASS_DXF   (ACTION, DMDIMOBJECTCONTEXTDATA, ACDB_DMDIMOBJECTCONTEXTDATA_CLASS)
+   DEBUGGING_CLASS_DXF (ACTION, ORDDIMOBJECTCONTEXTDATA, ACDB_ORDDIMOBJECTCONTEXTDATA_CLASS)
+-  DEBUGGING_CLASS_DXF (ACTION, RADIMOBJECTCONTEXTDATA, ACDB_RADIMOBJECTCONTEXTDATA_CLASS)
++  STABLE_CLASS_DXF   (ACTION, RADIMOBJECTCONTEXTDATA, ACDB_RADIMOBJECTCONTEXTDATA_CLASS)
+   DEBUGGING_CLASS_DXF (ACTION, RADIMLGOBJECTCONTEXTDATA, ACDB_RADIMLGOBJECTCONTEXTDATA_CLASS)
+   UNSTABLE_CLASS_DXF_ALLOW_DXF (ACTION, MLEADEROBJECTCONTEXTDATA, ACDB_MLEADEROBJECTCONTEXTDATA_CLASS)
+   DEBUGGING_CLASS     (ACTION, ACMECOMMANDHISTORY)
+diff --git a/src/common_entity_data.spec b/src/common_entity_data.spec
+index afe7549..ed81fb4 100644
+--- a/src/common_entity_data.spec
++++ b/src/common_entity_data.spec
+@@ -329,8 +329,14 @@
+             FIELD_BLL (preview_size, 160);
+           }
+ #endif
+-        if ((int64_t)_ent->preview_size >= 0 &&
+-            _ent->preview_size < (obj->size ? obj->size : dat->size))
++        // Only a reader can bound the preview by the object's size. The
++        // encoder does not know that size yet, and refusing there wrote the
++        // size without its bytes: every object after it was misread.
++        if ((int64_t)_ent->preview_size >= 0
++#ifdef IS_DECODER
++            && _ent->preview_size < (obj->size ? obj->size : dat->size)
++#endif
++        )
+           {
+             FIELD_BINARY (preview, _ent->preview_size, 310);
+           }
+diff --git a/src/dwg.spec b/src/dwg.spec
+index 3d580ce..e8ca479 100644
+--- a/src/dwg.spec
++++ b/src/dwg.spec
+@@ -5825,10 +5825,35 @@ DWG_ENTITY (PROXY_ENTITY)
+   SINCE (R_2000b) {
+     FIELD_BL (class_id, 91); // R2000+, ODA 20.4.90
+   }
++  // The object's format: the maintenance release in the high word, the
++  // AcDbDwgVersion (0x17 r2000 ... 0x21 r2018) in the low word, as ODA reads
++  // and writes it (e.g. 0x7D001F for r2013).
++  ENCODER {
++    const Dwg_Versions *target = dwg_version_struct (dat->version);
++    if (_obj->version)
++      {
++        _obj->dwg_version = _obj->version & 0xffff;
++        _obj->maint_version = _obj->version >> 16;
++      }
++    // A drawing cannot hold an object in a newer format than its own: ODA
++    // refuses the whole file ("Out of range"), e.g. an r2013 proxy saved
++    // as r2000.
++    if (target && _obj->dwg_version > target->dwg_version)
++      {
++        _obj->dwg_version = target->dwg_version;
++        _obj->maint_version = target->maint_rel_version;
++        _obj->version = (_obj->maint_version << 16) | _obj->dwg_version;
++        // ... and the application's data is in that newer format (its
++        // strings in a stream of their own): read as the older one it makes
++        // ODA drop the entity, graphics and all. Keep the graphics.
++        _obj->data_numbits = 0;
++        _obj->num_objids = 0;
++      }
++  }
+   PRE (R_2018) {
+     FIELD_BLx (version, 95);
+-    FIELD_VALUE (maint_version) = FIELD_VALUE(version) >> 8;
+-    FIELD_VALUE (dwg_version) = FIELD_VALUE(version) & 0xff;
++    FIELD_VALUE (maint_version) = FIELD_VALUE(version) >> 16;
++    FIELD_VALUE (dwg_version) = FIELD_VALUE(version) & 0xffff;
+     LOG_TRACE ("> maint_version: %x\n", _obj->maint_version);
+     LOG_TRACE ("> dwg_version: %x\n", _obj->dwg_version);
+   }
+@@ -5836,14 +5861,14 @@ DWG_ENTITY (PROXY_ENTITY)
+   // from DXF or an older version only DXF 95 is set
+   if (!FIELD_VALUE (dwg_version) && !FIELD_VALUE (maint_version))
+     {
+-      FIELD_VALUE (maint_version) = FIELD_VALUE (version) >> 8;
+-      FIELD_VALUE (dwg_version) = FIELD_VALUE (version) & 0xff;
++      FIELD_VALUE (maint_version) = FIELD_VALUE (version) >> 16;
++      FIELD_VALUE (dwg_version) = FIELD_VALUE (version) & 0xffff;
+     }
+ #endif
+   SINCE (R_2018) {
+     FIELD_BLx (dwg_version, 0);
+     FIELD_BLx (maint_version, 0);
+-    FIELD_VALUE (version) = (FIELD_VALUE(maint_version) << 8) + FIELD_VALUE(dwg_version);
++    FIELD_VALUE (version) = (FIELD_VALUE(maint_version) << 16) + FIELD_VALUE(dwg_version);
+     DXF {
+       FIELD_BLx (version, 95);
+     }
+@@ -5969,10 +5994,10 @@ DWG_ENTITY (PROXY_ENTITY)
+               unsigned code = _obj->objids[rcount1]->handleref.code;
+               switch (code)
+                 {
+-                case 2: dxf = 330; break;
+-                case 3: dxf = 340; break;
+-                case 4: case 6: case 8: case 10: case 12: dxf = 350; break;
+-                case 5: dxf = 360; break;
++                case 2: dxf = 350; break; // soft owner
++                case 3: dxf = 360; break; // hard owner
++                case 4: case 6: case 8: case 10: case 12: dxf = 330; break;
++                case 5: dxf = 340; break; // hard pointer
+                 default: LOG_ERROR ("Illegal %s objids[%u].code %u", obj->name,
+                                     rcount1, code);
+                 }
+@@ -6013,17 +6038,37 @@ DWG_OBJECT (PROXY_OBJECT)
+   SINCE (R_2000b) {
+     FIELD_BL (class_id, 91); // R2000+, ODA 20.4.90
+   }
++  // The object's format: the maintenance release in the high word, the
++  // AcDbDwgVersion (0x17 r2000 ... 0x21 r2018) in the low word, as ODA reads
++  // and writes it (e.g. 0x7D001F for r2013).
++  ENCODER {
++    const Dwg_Versions *target = dwg_version_struct (dat->version);
++    if (_obj->version)
++      {
++        _obj->dwg_version = _obj->version & 0xffff;
++        _obj->maint_version = _obj->version >> 16;
++      }
++    // A drawing cannot hold an object in a newer format than its own: ODA
++    // refuses the whole file ("Out of range"), e.g. an r2013 proxy saved
++    // as r2000.
++    if (target && _obj->dwg_version > target->dwg_version)
++      {
++        _obj->dwg_version = target->dwg_version;
++        _obj->maint_version = target->maint_rel_version;
++        _obj->version = (_obj->maint_version << 16) | _obj->dwg_version;
++      }
++  }
+   PRE (R_2018) {
+     FIELD_BLx (version, 95);
+-    FIELD_VALUE (maint_version) = FIELD_VALUE(version) >> 8;
+-    FIELD_VALUE (dwg_version) = FIELD_VALUE(version) & 0xff;
++    FIELD_VALUE (maint_version) = FIELD_VALUE(version) >> 16;
++    FIELD_VALUE (dwg_version) = FIELD_VALUE(version) & 0xffff;
+     LOG_TRACE ("> maint_version: %x\n", _obj->maint_version);
+     LOG_TRACE ("> dwg_version: %x\n", _obj->dwg_version);
+   }
+   SINCE (R_2018) {
+     FIELD_BLx (dwg_version, 0);
+     FIELD_BLx (maint_version, 0);
+-    FIELD_VALUE (version) = (FIELD_VALUE(maint_version) << 8) + FIELD_VALUE(dwg_version);
++    FIELD_VALUE (version) = (FIELD_VALUE(maint_version) << 16) + FIELD_VALUE(dwg_version);
+     DXF {
+       FIELD_BLx (version, 95);
+     }
+@@ -6131,10 +6176,10 @@ DWG_OBJECT (PROXY_OBJECT)
+           unsigned code = _obj->objids[rcount1]->handleref.code;
+           switch (code)
+             {
+-            case 2: dxf = 330; break;
+-            case 3: dxf = 340; break;
+-            case 4: case 6: case 8: case 10: case 12: dxf = 350; break;
+-            case 5: dxf = 360; break;
++            case 2: dxf = 350; break; // soft owner
++            case 3: dxf = 360; break; // hard owner
++            case 4: case 6: case 8: case 10: case 12: dxf = 330; break;
++            case 5: dxf = 340; break; // hard pointer
+             default: LOG_ERROR ("Illegal %s objids[%u].code %u", obj->name,
+                                 rcount1, code);
+             }
+diff --git a/src/dwg2.spec b/src/dwg2.spec
+index 02b8682..e52e1e8 100644
+--- a/src/dwg2.spec
++++ b/src/dwg2.spec
+@@ -4855,16 +4855,6 @@ DWG_OBJECT (ANGDIMOBJECTCONTEXTDATA)
+   START_OBJECT_HANDLE_STREAM;
+ DWG_OBJECT_END
+ 
+-DWG_OBJECT (DMDIMOBJECTCONTEXTDATA)
+-  HANDLE_UNKNOWN_BITS;
+-  AcDbAnnotScaleObjectContextData_fields;
+-  AcDbDimensionObjectContextData_fields;
+-  SUBCLASS (AcDbDiametricDimensionObjectContextData);
+-  FIELD_3BD (first_arc_pt, 11);
+-  FIELD_3BD (def_pt, 12);
+-  START_OBJECT_HANDLE_STREAM;
+-DWG_OBJECT_END
+-
+ DWG_OBJECT (ORDDIMOBJECTCONTEXTDATA)
+   HANDLE_UNKNOWN_BITS;
+   AcDbAnnotScaleObjectContextData_fields;
+@@ -4875,15 +4865,6 @@ DWG_OBJECT (ORDDIMOBJECTCONTEXTDATA)
+   START_OBJECT_HANDLE_STREAM;
+ DWG_OBJECT_END
+ 
+-DWG_OBJECT (RADIMOBJECTCONTEXTDATA)
+-  HANDLE_UNKNOWN_BITS;
+-  AcDbAnnotScaleObjectContextData_fields;
+-  AcDbDimensionObjectContextData_fields;
+-  SUBCLASS (AcDbRadialDimensionObjectContextData);
+-  FIELD_3BD (first_arc_pt, 11);
+-  START_OBJECT_HANDLE_STREAM;
+-DWG_OBJECT_END
+-
+ DWG_OBJECT (RADIMLGOBJECTCONTEXTDATA)
+   HANDLE_UNKNOWN_BITS;
+   AcDbAnnotScaleObjectContextData_fields;
+@@ -4933,6 +4914,27 @@ DWG_OBJECT (DATALINK)
+   START_OBJECT_HANDLE_STREAM;
+ DWG_OBJECT_END
+ 
++// UNSTABLE: radius and diameter dimension contexts, as ALDIM plus their arc
++// points (moved out of DEBUG_CLASSES with the DXF import of their body)
++DWG_OBJECT (DMDIMOBJECTCONTEXTDATA)
++  HANDLE_UNKNOWN_BITS;
++  AcDbAnnotScaleObjectContextData_fields;
++  AcDbDimensionObjectContextData_fields;
++  SUBCLASS (AcDbDiametricDimensionObjectContextData);
++  FIELD_3BD (first_arc_pt, 11);
++  FIELD_3BD (def_pt, 12);
++  START_OBJECT_HANDLE_STREAM;
++DWG_OBJECT_END
++
++DWG_OBJECT (RADIMOBJECTCONTEXTDATA)
++  HANDLE_UNKNOWN_BITS;
++  AcDbAnnotScaleObjectContextData_fields;
++  AcDbDimensionObjectContextData_fields;
++  SUBCLASS (AcDbRadialDimensionObjectContextData);
++  FIELD_3BD (first_arc_pt, 11);
++  START_OBJECT_HANDLE_STREAM;
++DWG_OBJECT_END
++
+ DWG_OBJECT (ALDIMOBJECTCONTEXTDATA)
+   HANDLE_UNKNOWN_BITS;
+   AcDbAnnotScaleObjectContextData_fields;
+diff --git a/src/in_dxf.c b/src/in_dxf.c
+index b96a37c..9cfd111 100644
+--- a/src/in_dxf.c
++++ b/src/in_dxf.c
+@@ -12348,6 +12348,39 @@ dxf_field_hdl_code (const Dwg_Object *restrict obj, const char *restrict name,
+   return code;
+ }
+ 
++/* The object ids of a proxy: every 330/340/350/360 of its own subclass. A 330
++   or 360 there is not the owner nor the extension dictionary of the proxy,
++   which came before: taken as such, the entity left its block and ODA dropped
++   it. The codes are the DXF ones: 330 soft pointer, 340 hard pointer, 350 soft
++   owner, 360 hard owner. Returns 1 if the pair was one of them. */
++static int
++add_proxy_objid (Dwg_Object *restrict obj, const Dxf_Pair *restrict pair,
++                 const char *restrict subclass)
++{
++  Dwg_Data *dwg = obj->parent;
++  const int code = pair->code == 330   ? 4
++                   : pair->code == 340 ? 5
++                   : pair->code == 350 ? 2
++                                       : 3;
++  if (obj->fixedtype == DWG_TYPE_PROXY_ENTITY
++      && strEQc (subclass, "AcDbProxyEntity"))
++    {
++      Dwg_Entity_PROXY_ENTITY *o = obj->tio.entity->tio.PROXY_ENTITY;
++      BITCODE_H ref = dwg_add_handleref (dwg, code, pair->value.u, NULL);
++      PUSH_HV (o, num_objids, objids, ref);
++      return 1;
++    }
++  if (obj->fixedtype == DWG_TYPE_PROXY_OBJECT
++      && strEQc (subclass, "AcDbProxyObject"))
++    {
++      Dwg_Object_PROXY_OBJECT *o = obj->tio.object->tio.PROXY_OBJECT;
++      BITCODE_H ref = dwg_add_handleref (dwg, code, pair->value.u, NULL);
++      PUSH_HV (o, num_objids, objids, ref);
++      return 1;
++    }
++  return 0;
++}
++
+ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
+     char *restrict name, char *restrict dxfname, Bit_Chain *restrict dat,
+     Dwg_Data *restrict dwg, BITCODE_BL ctrl_id, BITCODE_BL *i_p)
+@@ -13562,6 +13595,8 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
+                              (unsigned)si, ARGS_REF (o->sections[si]));
+                 }
+             }
++          else if (add_proxy_objid (obj, pair, subclass))
++            ;
+           // valid ownerhandle, if not XRECORD with an ownerhandle already
+           else if (pair->code == 330
+                    && (obj->fixedtype != DWG_TYPE_XRECORD
+@@ -13579,9 +13614,16 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
+               LOG_TRACE ("%s.ownerhandle = " FORMAT_REF " [H 330]\n", name,
+                          ARGS_REF (owh));
+             }
++          // a 330 after the owner is data: AutoCAD's layer groups list
++          // their layers this way (AcLyLayerGroup in ACLYDICTIONARY)
++          else if (pair->code == 330 && obj->fixedtype == DWG_TYPE_XRECORD
++                   && strEQc (subclass, "AcDbXrecord"))
++            pair = add_xdata (dat, obj, pair);
+           break;
+         case 350: // DICTIONARY softhandle
+         case 360: // {ACAD_XDICTIONARY or some hardowner
++          if (add_proxy_objid (obj, pair, subclass))
++            break;
+           if (pair->code == 360 && in_xdict)
+             {
+               BITCODE_H xdic = dwg_add_handleref (dwg, 3, pair->value.u, obj);
+@@ -13619,6 +13661,8 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
+             }
+           // fall through
+         case 340:
++          if (pair->code == 340 && add_proxy_objid (obj, pair, subclass))
++            break;
+           if (pair->code == 340 && strEQc (name, "GROUP"))
+             {
+               Dwg_Object_GROUP *o = obj->tio.object->tio.GROUP;
+@@ -16699,7 +16743,7 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
+                        && (pair->code == 2 || pair->code == 210
+                            || pair->code == 220 || pair->code == 230))
+                 ; // ignore the POLYLINE elevation.x,y. DXF artifacts
+-              else if (strEQc (name, "DIMENSION")
++              else if (memBEGINc (name, "DIMENSION")
+                        && (pair->code == 16 || pair->code == 26
+                            || pair->code == 36))
+                 ; // ignore arc definition point for subtypes without
+@@ -16762,8 +16806,10 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
+                     o->data_size = pair->value.i;
+                   else if (pair->code == 95)
+                     {
+-                      o->dwg_version = pair->value.u >> 16;
+-                      o->maint_version = pair->value.u & 0xff;
++                      // maintenance release high, dwg version low
++                      o->version = pair->value.u;
++                      o->dwg_version = pair->value.u & 0xffff;
++                      o->maint_version = pair->value.u >> 16;
+                     }
+                   else if (pair->code == 70)
+                     o->from_dxf = pair->value.i;
+@@ -16808,8 +16854,10 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
+                     o->data_size = pair->value.i;
+                   else if (pair->code == 95)
+                     {
+-                      o->dwg_version = pair->value.u >> 16;
+-                      o->maint_version = pair->value.u & 0xff;
++                      // maintenance release high, dwg version low
++                      o->version = pair->value.u;
++                      o->dwg_version = pair->value.u & 0xffff;
++                      o->maint_version = pair->value.u >> 16;
+                     }
+                   else if (pair->code == 70)
+                     o->from_dxf = pair->value.i;
+diff --git a/src/objects.c b/src/objects.c
+index 7cc3158..d864cdd 100644
+--- a/src/objects.c
++++ b/src/objects.c
+@@ -878,7 +878,7 @@ in_word_set (const char *str, size_t len)
+ #line 123 "src/objects.in"
+       {(int)(size_t)&((struct stringpool_t *)0)->stringpool_str81,                    "REPEAT",                     DWG_TYPE_REPEAT,	1,	STABLE},
+ #line 334 "src/objects.in"
+-      {(int)(size_t)&((struct stringpool_t *)0)->stringpool_str82,           "ACDB_RADIMOBJECTCONTEXTDATA_CLASS",  DWG_TYPE_RADIMOBJECTCONTEXTDATA,	0,	DEBUGGING},
++      {(int)(size_t)&((struct stringpool_t *)0)->stringpool_str82,           "ACDB_RADIMOBJECTCONTEXTDATA_CLASS",  DWG_TYPE_RADIMOBJECTCONTEXTDATA,	0,	UNSTABLE},
+       {-1},
+ #line 270 "src/objects.in"
+       {(int)(size_t)&((struct stringpool_t *)0)->stringpool_str84,                        "DATATABLE",                         DWG_TYPE_DATATABLE,	0,	UNSTABLE},
+@@ -886,7 +886,7 @@ in_word_set (const char *str, size_t len)
+ #line 304 "src/objects.in"
+       {(int)(size_t)&((struct stringpool_t *)0)->stringpool_str86,                           "LAYOUT",                            DWG_TYPE_LAYOUT,	0,	STABLE},
+ #line 280 "src/objects.in"
+-      {(int)(size_t)&((struct stringpool_t *)0)->stringpool_str87,           "ACDB_DMDIMOBJECTCONTEXTDATA_CLASS",  DWG_TYPE_DMDIMOBJECTCONTEXTDATA,	0,	DEBUGGING},
++      {(int)(size_t)&((struct stringpool_t *)0)->stringpool_str87,           "ACDB_DMDIMOBJECTCONTEXTDATA_CLASS",  DWG_TYPE_DMDIMOBJECTCONTEXTDATA,	0,	UNSTABLE},
+       {-1},
+ #line 136 "src/objects.in"
+       {(int)(size_t)&((struct stringpool_t *)0)->stringpool_str89,                 "TOLERANCE",                  DWG_TYPE_TOLERANCE,	1,	STABLE},
+diff --git a/src/objects.in b/src/objects.in
+index 30763da..6c4fff1 100644
+--- a/src/objects.in
++++ b/src/objects.in
+@@ -277,7 +277,7 @@ GCC46_DIAG_IGNORE(-Wmissing-field-initializers)
+ "DIMASSOC",                         "DIMASSOC",                          DWG_TYPE_DIMASSOC,	0,	STABLE
+ "DIMSTYLE",                         "DIMSTYLE",                          DWG_TYPE_DIMSTYLE,	0,	STABLE
+ "DIMSTYLE_CONTROL",                 "DIMSTYLE_CONTROL",                  DWG_TYPE_DIMSTYLE_CONTROL,	0,	STABLE
+-"DMDIMOBJECTCONTEXTDATA",           "ACDB_DMDIMOBJECTCONTEXTDATA_CLASS",  DWG_TYPE_DMDIMOBJECTCONTEXTDATA,	0,	DEBUGGING
++"DMDIMOBJECTCONTEXTDATA",           "ACDB_DMDIMOBJECTCONTEXTDATA_CLASS",  DWG_TYPE_DMDIMOBJECTCONTEXTDATA,	0,	UNSTABLE
+ "DUMMY",                            "DUMMY",                             DWG_TYPE_DUMMY,	0,	STABLE
+ "DWFDEFINITION",                    "DWFDEFINITION",                     DWG_TYPE_DWFDEFINITION,	0,	STABLE
+ "DYNAMICBLOCKPROXYNODE",            "ACAD_DYNAMICBLOCKPROXYNODE",        DWG_TYPE_DYNAMICBLOCKPROXYNODE,	0,	DEBUGGING
+@@ -331,7 +331,7 @@ GCC46_DIAG_IGNORE(-Wmissing-field-initializers)
+ "POINTPATH",                        "ACDBPOINTPATH",                     DWG_TYPE_POINTPATH,	0,	DEBUGGING
+ "PROXY_OBJECT",                     "ACAD_PROXY_OBJECT",                 DWG_TYPE_PROXY_OBJECT,	0,	UNSTABLE
+ "RADIMLGOBJECTCONTEXTDATA",         "ACDB_RADIMLGOBJECTCONTEXTDATA_CLASS",  DWG_TYPE_RADIMLGOBJECTCONTEXTDATA,	0,	DEBUGGING
+-"RADIMOBJECTCONTEXTDATA",           "ACDB_RADIMOBJECTCONTEXTDATA_CLASS",  DWG_TYPE_RADIMOBJECTCONTEXTDATA,	0,	DEBUGGING
++"RADIMOBJECTCONTEXTDATA",           "ACDB_RADIMOBJECTCONTEXTDATA_CLASS",  DWG_TYPE_RADIMOBJECTCONTEXTDATA,	0,	UNSTABLE
+ "RAPIDRTRENDERSETTINGS",            "RAPIDRTRENDERSETTINGS",             DWG_TYPE_RAPIDRTRENDERSETTINGS,	0,	UNSTABLE
+ "RASTERVARIABLES",                  "RASTERVARIABLES",                   DWG_TYPE_RASTERVARIABLES,	0,	STABLE
+ "RENDERENTRY",                      "RENDERENTRY",                       DWG_TYPE_RENDERENTRY,	0,	UNSTABLE
+diff --git a/src/out_dxf.c b/src/out_dxf.c
+index 7f5a47a..9aa0492 100644
+--- a/src/out_dxf.c
++++ b/src/out_dxf.c
+@@ -3170,10 +3170,15 @@ dxf_write_unknown_entity (Bit_Chain *restrict dat,
+            klass ? (long)dxf_class_number (dat, dwg, obj->type) : 0L);
+   // Group 95 must be decimal: dxf_read_rl parses it decimal, a hex value
+   // desyncs the reader.
+-  fprintf (dat->fh, "%3i\r\n%9li\r\n", 95,
+-           klass ? (long)((BITCODE_BL)klass->maint_version << 8
+-                          | (BITCODE_BL)klass->dwg_version)
++  // The data is in the source drawing's format: its maintenance release in
++  // the high word, its AcDbDwgVersion in the low one. (The class's version is
++  // the one the class was made in, e.g. r2004 in a r2018 drawing.)
++  {
++    const Dwg_Versions *fmt = dwg_version_struct (dwg->header.from_version);
++    fprintf (dat->fh, "%3i\r\n%9li\r\n", 95,
++             fmt ? ((long)fmt->maint_rel_version << 16) | fmt->dwg_version
+                  : 0L);
++  }
+   fprintf (dat->fh, "%3i\r\n%6i\r\n", 70, 0);
+   if (obj->tio.entity->preview_exists && obj->tio.entity->preview
+       && obj->tio.entity->preview_size)
+@@ -3305,8 +3310,36 @@ dxf_write_unknown_entity (Bit_Chain *restrict dat,
+ /* returns 0 on success
+  */
+ static int
++dwg_dxf_variable_type_class (const Dwg_Data *restrict dwg,
++                             Bit_Chain *restrict dat,
++                             Dwg_Object *restrict obj);
++
++/* An entity of a class whose DXF output is not supported yet (an unstable
++ * class, e.g. ARCALIGNEDTEXT) was written as nothing at all: lost from the
++ * DXF and from any drawing saved from it. Up to 0.14 such a class was
++ * unhandled and came out as an ACAD_PROXY_ENTITY with its graphics, as ODA
++ * writes it; keep doing that. */
++static int
+ dwg_dxf_variable_type (const Dwg_Data *restrict dwg, Bit_Chain *restrict dat,
+                        Dwg_Object *restrict obj)
++{
++  int error = dwg_dxf_variable_type_class (dwg, dat, obj);
++  if ((error & (DWG_ERR_NOTYETSUPPORTED | DWG_ERR_UNHANDLEDCLASS))
++      && obj->supertype == DWG_SUPERTYPE_ENTITY
++      && obj->fixedtype != DWG_TYPE_UNKNOWN_ENT && obj->tio.entity
++      && obj->type >= 500)
++    {
++      LOG_WARN ("%s " FORMAT_HV " written as ACAD_PROXY_ENTITY", obj->name,
++                obj->handle.value);
++      return dxf_write_unknown_entity (dat, obj);
++    }
++  return error;
++}
++
++static int
++dwg_dxf_variable_type_class (const Dwg_Data *restrict dwg,
++                             Bit_Chain *restrict dat,
++                             Dwg_Object *restrict obj)
+ {
+   int i;
+   Dwg_Class *klass;

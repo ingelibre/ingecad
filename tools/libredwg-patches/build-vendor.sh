@@ -13,9 +13,10 @@
 # the release tarball ships configure and the Makefiles already generated.
 set -euo pipefail
 
-VERSION=${LIBREDWG_VERSION:-0.14.8597}
-# Pinned: GitHub's dist.sha256 for this release, verified 2026-09-27.
-SHA256=${LIBREDWG_SHA256:-af2646681858a78d756cfb9e0eeb6901f61be3d09ae8f56a98e94b1490dec4ed}
+VERSION=${LIBREDWG_VERSION:-0.15}
+# A stable release, not a pre-release: upstream takes those down (0.14.8597
+# was gone by 2026-12-17). Pinned: GitHub's dist.sha256, verified 2026-12-17.
+SHA256=${LIBREDWG_SHA256:-fa24ad4798fcb68ac3432bc6658f037a58d094bde764fa2ca32d86a25266b48d}
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 PATCH="$ROOT/tools/libredwg-patches/current/ingecad-vendor-$VERSION.patch"
 WORK=${LIBREDWG_BUILD_DIR:-$ROOT/build/libredwg}
@@ -32,10 +33,7 @@ cd "$WORK"
 
 if [ ! -f "$TARBALL" ]; then
     echo "==> fetching $TARBALL"
-    # LibreDWG takes its old pre-releases down (0.14.8597 was gone by
-    # 2026-12-17): our own copy then, held to the same pinned hash.
-    curl -fsSL -O "$BASE/$TARBALL" ||
-        curl -fsSL -O "https://github.com/tuxiasumari/libredwg/releases/download/src-$VERSION/$TARBALL"
+    curl -fsSL -O "$BASE/$TARBALL"
 fi
 
 # Verify it. The project publishes dist.sha256 next to the tarball; use the
@@ -60,6 +58,9 @@ patch -p1 --forward --no-backup-if-mismatch < "$PATCH"
 echo "==> building with $JOBS jobs"
 # --disable-shared: the converters end up statically linked against libredwg,
 # so vendor/ needs no .so and the AppImage carries two self-contained binaries.
+# 0.15 insists on pkg-config, and only for optional libraries of programs
+# that are not shipped: none is asked for.
+PKG_CONFIG=$(type -P true) \
 ./configure --disable-shared --disable-bindings --disable-python \
             --prefix="$WORK/prefix-$VERSION" >/dev/null
 make -j"$JOBS" >/dev/null
