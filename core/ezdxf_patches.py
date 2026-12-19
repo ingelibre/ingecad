@@ -28,6 +28,7 @@ def apply() -> None:
     _patch_exact_family_fonts()
     _patch_bold_italic_font_matching()
     _patch_metric_compatible_fonts()
+    _patch_mtext_measuring_font()
     _patch_annotative_dimension_scales()
     _patch_lwpolyline_get_points()
     _patch_polyline_widths_non_uniform()
@@ -1461,6 +1462,43 @@ def _patch_metric_compatible_fonts() -> None:
 
         text_size._ingecad_patch = True
         _text_size.text_size = text_size
+
+
+def _patch_mtext_measuring_font() -> None:
+    """A formatted MTEXT is laid out with the font it is drawn with.
+
+    ezdxf's layout engine looked the font up by another road than the text
+    renderer: without Arial installed every font was measured as an unscaled
+    Liberation Sans (4 % too wide), and Arial Narrow as Arial even with both
+    installed. Words stood apart, lines broke early, and the selection
+    rectangle, laid out by the same engine, ran past the text.
+    """
+    from ezdxf.fonts import fonts as _fonts
+    from ezdxf.render.abstract_mtext_renderer import AbstractMTextRenderer
+
+    original = AbstractMTextRenderer.get_font
+    if getattr(original, "_ingecad_patch", False):
+        return
+
+    def get_font(self, ctx):
+        face = ctx.font_face
+        key = (face, ctx.cap_height, ctx.width_factor)
+        font = self._font_cache.get(key)
+        if font is None:
+            name = face.filename
+            if not name and face.family:
+                # UnifiedTextRenderer.get_font's own question
+                found = _fonts.find_best_match(
+                    family=face.family, weight=700 if face.is_bold else 400,
+                    italic=face.is_italic)
+                name = found.filename if found is not None else None
+            font = (_fonts.make_font(name, ctx.cap_height, ctx.width_factor)
+                    if name else original(self, ctx))
+            self._font_cache[key] = font
+        return font
+
+    get_font._ingecad_patch = True
+    AbstractMTextRenderer.get_font = get_font
 
 
 def _twin_factor(text) -> float:

@@ -37,6 +37,9 @@ their viewports, and fixes to printing, ORTHO, object snap and undo.
 - **Object snaps stay quick on a road plan**, and Intersection always
   answers (#111).
 - **The selection rectangle of a text is where the text is drawn.**
+- **A formatted text is laid out with the font it is drawn with.** Without
+  Arial installed, or in Arial Narrow, words stood too far apart and lines
+  broke early.
 - **On Windows the menus open with the window maximized** (#79, #101, #168):
   the main window has the system's own title bar there.
 - **LAYFRZ, LAYTHW, LAYLCK and LAYULK have their icons** in the menu.
