@@ -5,7 +5,7 @@ IngeCAD embeds LibreDWG's `dwg2dxf`/`dxf2dwg` as satellite converters
 
 ## Current state -- 2026-12-18: re-based on 0.15, the stable release
 
-`current/ingecad-vendor-0.15.patch`, about 190 added lines (the 0.14.8597
+`current/ingecad-vendor-0.15.patch`, about 195 added lines (the 0.14.8597
 stack was 2900). 0.15 (2026-11-28) carries nearly every pull request of ours,
 merged or redone. It is a stable release on purpose: upstream removes its
 pre-releases, and the 0.14.8597 tarball was gone by 2026-12-17, which broke
@@ -38,6 +38,10 @@ New, made necessary by what 0.15 does differently:
   ways.
 - **r2007+ proxy data in an older drawing** is left out, graphics kept: it is
   in a format the target cannot hold. A DXF keeps it.
+- **A quadratic fit spline** went out with degree 2 and the cubic control
+  points 0.15 computes from its fit points: one knot too many, and ezdxf
+  cannot build the curve. It goes out as degree 3, as ODA writes it; the
+  curves match ODA's to 0.000 % of their size.
 
 ODA as the judge, 119 corpus drawings through IngeCAD's whole save path
 (load, intermediate DXF, `dxf2dwg`), 0.14.8597 stack against this one: 105

@@ -11,6 +11,7 @@ tools/libredwg-patches/README.md, "Current state":
   out_dxf: an entity of an unstable class goes out as a proxy
   encode:  a large entity preview no longer skips its bytes
   RADIM/DMDIM annotation-scale contexts are stable
+  SPLINE:  the cubic control points of a fit spline go out as degree 3
 
 diff --git a/include/dwg.h b/include/dwg.h
 index cc6b330..c6cf94f 100644
@@ -79,10 +80,25 @@ index afe7549..ed81fb4 100644
              FIELD_BINARY (preview, _ent->preview_size, 310);
            }
 diff --git a/src/dwg.spec b/src/dwg.spec
-index 3d580ce..e8ca479 100644
+index 3d580ce..69aca81 100644
 --- a/src/dwg.spec
 +++ b/src/dwg.spec
-@@ -5825,10 +5825,35 @@ DWG_ENTITY (PROXY_ENTITY)
+@@ -2484,7 +2484,13 @@ DWG_ENTITY (SPLINE)
+   DXF { VALUE_RD (0.0, 210); VALUE_RD (0.0, 220); VALUE_RD (1.0, 230);
+         VALUE_BL (_obj->flag & ~0x420, 70);
+       }
+-  FIELD_BL (degree, 71);
++  DXF {
++    // the control points computed from the fit points (below) are cubic,
++    // whatever degree the entity declares
++    VALUE_BL ((FIELD_VALUE (scenario) & 1) ? FIELD_VALUE (degree) : 3, 71);
++  } else {
++    FIELD_BL (degree, 71);
++  }
+ 
+   if (FIELD_VALUE (scenario) & 1) { // spline
+     FIELD_B (rational, 0); // flag bit 2
+@@ -5825,10 +5831,35 @@ DWG_ENTITY (PROXY_ENTITY)
    SINCE (R_2000b) {
      FIELD_BL (class_id, 91); // R2000+, ODA 20.4.90
    }
@@ -120,7 +136,7 @@ index 3d580ce..e8ca479 100644
      LOG_TRACE ("> maint_version: %x\n", _obj->maint_version);
      LOG_TRACE ("> dwg_version: %x\n", _obj->dwg_version);
    }
-@@ -5836,14 +5861,14 @@ DWG_ENTITY (PROXY_ENTITY)
+@@ -5836,14 +5867,14 @@ DWG_ENTITY (PROXY_ENTITY)
    // from DXF or an older version only DXF 95 is set
    if (!FIELD_VALUE (dwg_version) && !FIELD_VALUE (maint_version))
      {
@@ -138,7 +154,7 @@ index 3d580ce..e8ca479 100644
      DXF {
        FIELD_BLx (version, 95);
      }
-@@ -5969,10 +5994,10 @@ DWG_ENTITY (PROXY_ENTITY)
+@@ -5969,10 +6000,10 @@ DWG_ENTITY (PROXY_ENTITY)
                unsigned code = _obj->objids[rcount1]->handleref.code;
                switch (code)
                  {
@@ -153,7 +169,7 @@ index 3d580ce..e8ca479 100644
                  default: LOG_ERROR ("Illegal %s objids[%u].code %u", obj->name,
                                      rcount1, code);
                  }
-@@ -6013,17 +6038,37 @@ DWG_OBJECT (PROXY_OBJECT)
+@@ -6013,17 +6044,37 @@ DWG_OBJECT (PROXY_OBJECT)
    SINCE (R_2000b) {
      FIELD_BL (class_id, 91); // R2000+, ODA 20.4.90
    }
@@ -194,7 +210,7 @@ index 3d580ce..e8ca479 100644
      DXF {
        FIELD_BLx (version, 95);
      }
-@@ -6131,10 +6176,10 @@ DWG_OBJECT (PROXY_OBJECT)
+@@ -6131,10 +6182,10 @@ DWG_OBJECT (PROXY_OBJECT)
            unsigned code = _obj->objids[rcount1]->handleref.code;
            switch (code)
              {
