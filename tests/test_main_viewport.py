@@ -57,6 +57,21 @@ def test_a_sheet_saved_without_it_gets_it_on_opening(tmp_path):
     assert len(L.visible_viewports(again)) == 1
 
 
+@pytest.mark.parametrize("numbers", [((0, 0), (0, 0)), ((1, 1), (2, 2))])
+def test_windows_numbered_by_the_dwg_reader_all_stay(tmp_path, numbers):
+    """A DWG stores no viewport numbers. LibreDWG 0.14 left them at 0 and
+    0.15 counts them 1..N: the first window must not become the main one."""
+    doc = ezdxf.new("R2018")
+    sheet = doc.layouts.get("Layout1")
+    for x, (status, number) in zip((100, 200), numbers):
+        vp = sheet.add_viewport(center=(x, 100), size=(80, 60),
+                                view_center_point=(0, 0), view_height=60)
+        vp.dxf.status, vp.dxf.id = status, number
+    L.repair_viewports(doc)
+    assert _viewports(sheet)[0] == (1, 1)
+    assert len(L.visible_viewports(sheet)) == 2, _viewports(sheet)
+
+
 @pytest.mark.skipif(shutil.which("ODAFileConverter") is None
                     or not os.environ.get("DISPLAY"),
                     reason="ODA File Converter (a Qt app) is the development "
