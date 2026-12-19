@@ -146,9 +146,10 @@ def _user_agent() -> str:
     return f"IngeCAD/{__version__} (+https://ingecad.org)"
 
 
-#: The largest tile body that is read. A map or elevation tile is a few
-#: hundred kilobytes; a server that answers with more is broken or hostile.
-MAX_TILE_BYTES = 16 * 1024 * 1024
+#: The largest body that is read. A tile is a few hundred kilobytes, a window
+#: of 2049 x 2049 float heights 16 MiB and a little; a server that answers
+#: with more is broken or hostile.
+MAX_TILE_BYTES = 32 * 1024 * 1024
 _CHUNK = 64 * 1024
 
 
@@ -171,6 +172,10 @@ def fetch_url(url: str, timeout: float = 20.0, max_bytes: int = MAX_TILE_BYTES) 
             while True:
                 chunk = response.read(_CHUNK)
                 if not chunk:
+                    # read(n) does not complain about a body cut short, and
+                    # the cache would keep half a tile as a good one
+                    if declared and declared.isdigit() and total < int(declared):
+                        raise TileError(f"{url}: {total} of {declared} bytes arrived")
                     return b"".join(chunks)
                 total += len(chunk)
                 if total > max_bytes:

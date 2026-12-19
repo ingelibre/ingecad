@@ -148,3 +148,9 @@ def test_a_body_past_the_limit_is_cut_whatever_the_header_says(monkeypatch):
     with pytest.raises(tiles.TileError):
         tiles.fetch_url("https://tiles.test/a.png", max_bytes=100)
     assert response.reads <= 3                   # stopped once past 100 bytes
+
+
+def test_a_body_cut_short_is_an_error_not_a_tile(monkeypatch):
+    _serve(monkeypatch, _Response(b"x" * 300, length=1000))
+    with pytest.raises(tiles.TileError, match="300 of 1000"):
+        tiles.fetch_url("https://tiles.test/a.png")
