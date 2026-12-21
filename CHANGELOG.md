@@ -71,6 +71,9 @@ their viewports, and fixes to printing, ORTHO, object snap and undo.
   turning a plugin off and on again needs no restart. Tab and
   Shift+Tab can move between a plugin tool's own fields (#155).
 - **Terrain: France** -- IGN's coordinate systems and imagery (#138).
+- **CIRCLE Tangent, tangent, radius takes polylines** (#12): their
+  straight and arc segments, as with Tan, Tan, Tan. A polyline answered
+  that only lines, circles and arcs could be picked.
 - **SNAPANG turns ORTHO, the snap and the grid** (#135), to draw along a
   wall or a plot that is not square to the sheet without moving the UCS.
   It is saved in the drawing; sheets and the block editor stay square.
