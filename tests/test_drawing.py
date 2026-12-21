@@ -254,14 +254,14 @@ def test_the_mode_bits_round_trip_through_autocads_osmode():
     assert not osnap.is_off(osnap.with_off(3 | osnap.OFF_BIT, False))
 
 
-def test_modes_that_are_not_implemented_are_never_returned_as_running():
+def test_running_modes_decode_from_their_bits():
     from core import osnap
 
     every_bit = sum(mode.bit for mode in osnap.MODES)
     running = osnap.from_bits(every_bit)
     assert running == osnap.AVAILABLE
-    assert "APP" not in running           # the one still to come (#7)
-    assert "EXT" in running and "PAR" in running
+    assert {"APP", "EXT", "PAR"} <= running
+    assert osnap.from_bits(2048) == frozenset({"APP"})
 
 
 def test_the_engine_only_offers_the_modes_it_is_asked_for():

@@ -51,8 +51,7 @@ MODES: tuple[Mode, ...] = (
     Mode("PER", 128, "Perpendicular"),
     Mode("TAN", 256, "Tangent"),
     Mode("NEA", 512, "Nearest"),
-    Mode("APP", 2048, "Apparent Intersection", False,
-         "Apparent intersection is not implemented yet."),
+    Mode("APP", 2048, "Apparent Intersection"),
     Mode("PAR", 8192, "Parallel"),
 )
 

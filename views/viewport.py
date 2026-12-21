@@ -2087,9 +2087,12 @@ class Viewport(QOpenGLWidget):
         elif kind == "QUA":     # diamond
             p.drawPolygon([QPointF(x, y - s), QPointF(x + s, y),
                            QPointF(x, y + s), QPointF(x - s, y)])
-        elif kind == "INT":     # X
+        elif kind in ("INT", "APP"):  # X; two dots distinguish APP
             p.drawLine(QPointF(x - s, y - s), QPointF(x + s, y + s))
             p.drawLine(QPointF(x - s, y + s), QPointF(x + s, y - s))
+            if kind == "APP":
+                p.drawPoint(QPointF(x - s, y))
+                p.drawPoint(QPointF(x + s, y))
         elif kind == "PER":     # right-angle symbol
             p.drawLine(QPointF(x - s, y - s), QPointF(x - s, y + s))
             p.drawLine(QPointF(x - s, y + s), QPointF(x + s, y + s))

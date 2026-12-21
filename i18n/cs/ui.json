@@ -921,7 +921,6 @@
   "Nearest": "Nejbližší",
   "Apparent Intersection": "Zdánlivý průsečík",
   "Parallel": "Rovnoběžka",
-  "Apparent intersection is not implemented yet.": "Zdánlivý průsečík zatím není implementován.",
   "{mode}: {state}": "{mode}: {state}",
   "Current {prop}: {value}": "Aktuální {prop}: {value}",
   "Default": "Výchozí",

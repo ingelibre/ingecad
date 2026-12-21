@@ -13,9 +13,8 @@ segments through a per-row bounds table — one vectorized pass selects the
 rows near the cursor and every snap kind works on those candidates only
 (the old per-kind full-array passes cost ~130 ms per mouse move).
 
-Supported: END, MID, CEN, GCE, NOD, QUA, INT, INS, PER, TAN, NEA — the
-running-snap set of ``core.osnap`` minus the three tracking modes
-(extension, apparent intersection, parallel), which need alignment paths.
+Supported: END, MID, CEN, GCE, NOD, QUA, INT, APP, INS, PER, TAN, NEA.
+Extension and parallel tracking use alignment paths outside this engine.
 Priorities follow AutoCAD: an endpoint beats a nearby midpoint beats
 "nearest".
 
@@ -53,7 +52,7 @@ from core import ocs
 
 # Breaks a tie between snaps as near the cursor (lower wins); the nearest
 # point wins first (SnapEngine.find).
-PRIORITY = {"END": 0, "INT": 1, "MID": 2, "CEN": 3, "GCE": 4, "NOD": 5,
+PRIORITY = {"END": 0, "INT": 1, "APP": 1, "MID": 2, "CEN": 3, "GCE": 4, "NOD": 5,
             "ORI": 6, "QUA": 7, "INS": 8, "PER": 9, "TAN": 10, "DTAN": 10,
             "NEA": 11}
 #: Snaps that sit on the object rather than at a point of it: they wait
@@ -973,10 +972,11 @@ class SnapEngine:
 
         circles, arcs, points = self._circles, self._arcs, self._points
 
-        # ONE bounds pass selects the segments near the cursor; every snap
-        # kind below works on those candidates only.
+        # One bounds pass selects the segments near the cursor. APP needs a
+        # separate pass because an extension can reach beyond these bounds.
         segs = np.empty((0, 4))
         seg_oids = np.empty(0, dtype=np.int32)
+        extra = None
         if len(self._segs):
             b = self._seg_bounds
             near = ((b[:, 0] - threshold <= cx) & (b[:, 2] + threshold >= cx)
@@ -1180,10 +1180,9 @@ class SnapEngine:
                     hit = _seg_intersection(segs[a], segs[b_])
                     if hit is not None:
                         offer("INT", hit[0], hit[1])
-        if "INT" in kinds:
-            # Circles, arcs and a polyline's curved segments cross lines and
-            # each other too (#82: INT answered only between straight
-            # segments). Only rims within reach of the cursor take part.
+        if "INT" in kinds or "APP" in kinds:
+            # Only rims within reach of the cursor take part. APP can use the
+            # whole rim of an arc; INT still checks the drawn sweep.
             rims = []
             for arr, oids, full in ((circles, self._circle_oidx, True),
                                     (arcs, self._arc_oidx, False)):
@@ -1193,15 +1192,13 @@ class SnapEngine:
                                - arr[:, 2]) <= threshold
                 for i in np.nonzero(reach)[0][:32]:
                     rims.append((arr[i], int(oids[i]) if len(oids) else -1, full))
+        if "INT" in kinds:
             for j, (row, oid, full) in enumerate(rims):
                 for a in near_idx:
                     if len(seg_oids) and seg_oids[a] == oid:
                         continue
                     for x, y in _segment_circle_crossings(segs[a], row):
-                        if full or _angle_in_sweep(
-                                math.atan2(y - row[1], x - row[0]) % math.tau,
-                                row[3], row[4]):
-                            offer("INT", x, y)
+                        offer("INT", x, y)
                 for row2, oid2, full2 in rims[j + 1:]:
                     if oid2 == oid:
                         continue
@@ -1212,6 +1209,26 @@ class SnapEngine:
                                 math.atan2(y - row2[1], x - row2[0]) % math.tau,
                                 row2[3], row2[4])):
                             offer("INT", x, y)
+        if "APP" in kinds:
+            # Use the original straight geometry without the pieces used by
+            # INT. Extending an approximation chord invents a line the curve
+            # doesn't have.
+            straight, owners = self._segs, self._seg_oidx
+            if extra is not None:
+                straight = np.vstack([straight, extra])
+                owners = np.concatenate([owners, -1 - np.arange(len(extra))])
+            candidates = _near_extensions(straight, cx, cy, threshold)
+            for j, a in enumerate(candidates):
+                for b in candidates[j + 1:]:
+                    if owners[a] != owners[b]:
+                        hit = _seg_intersection(straight[a], straight[b], apparent=True)
+                        if hit is not None:
+                            offer("APP", *hit)
+                for row, oid, _ in rims:
+                    if owners[a] != oid:
+                        for x, y in _segment_circle_crossings(
+                                straight[a], row, apparent=True):
+                            offer("APP", x, y)
         if "PER" in kinds and from_point is not None and len(near_idx):
             fx, fy = from_point
             # A foot ON the point it is drawn from is no perpendicular: the
@@ -1250,8 +1267,25 @@ class SnapEngine:
         return best[2] if best else None
 
 
-def _segment_circle_crossings(seg, row):
-    """Where segment (x1, y1, x2, y2) crosses the circle of ``row``."""
+def _near_extensions(segs, cx, cy, threshold):
+    """Indices of segments whose supporting lines reach the cursor aperture."""
+    dx, dy = segs[:, 2] - segs[:, 0], segs[:, 3] - segs[:, 1]
+    px, py = cx - segs[:, 0], cy - segs[:, 1]
+    length = np.hypot(dx, dy)
+    near = np.flatnonzero((length > 0) &
+                          (np.abs(dx * py - dy * px) <= threshold * length))
+    if len(near) <= 64:
+        return near
+    # Like INT, bound the pairwise work in dense drawings. Prefer segments
+    # with actual geometry nearby over extensions of distant objects.
+    dx, dy, px, py = dx[near], dy[near], px[near], py[near]
+    t = np.clip((px * dx + py * dy) / (length[near] ** 2), 0.0, 1.0)
+    reach = np.hypot(px - t * dx, py - t * dy)
+    return near[np.argsort(reach, kind="stable")[:64]]
+
+
+def _segment_circle_crossings(seg, row, *, apparent=False):
+    """Crossings of a segment and a circle/arc, or of their extensions."""
     x1, y1, x2, y2 = seg
     cx, cy, r = row[0], row[1], row[2]
     dx, dy = x2 - x1, y2 - y1
@@ -1266,8 +1300,12 @@ def _segment_circle_crossings(seg, row):
     dt = math.sqrt(max(h2, 0.0) / L2)
     out = []
     for t in (t0 - dt, t0 + dt):
-        if -1e-9 <= t <= 1 + 1e-9:
-            out.append((x1 + t * dx, y1 + t * dy))
+        x, y = x1 + t * dx, y1 + t * dy
+        on_geometry = -1e-9 <= t <= 1 + 1e-9 and (
+            len(row) == 3 or _angle_in_sweep(
+                math.atan2(y - cy, x - cx) % math.tau, row[3], row[4]))
+        if on_geometry != apparent:
+            out.append((x, y))
     return out
 
 
@@ -1343,15 +1381,19 @@ def _closest_on_circle(row, px, py, full: bool):
     return (cx + r * math.cos(ang), cy + r * math.sin(ang))
 
 
-def _seg_intersection(s1, s2):
-    """Intersection point of two segments, or None."""
+def _seg_intersection(s1, s2, *, apparent=False):
+    """Crossing of two segments, or of their extensions when apparent."""
     x1, y1, x2, y2 = s1
     x3, y3, x4, y4 = s2
-    d = (x2 - x1) * (y4 - y3) - (y2 - y1) * (x4 - x3)
-    if abs(d) < 1e-12:
+    dx1, dy1 = x2 - x1, y2 - y1
+    dx2, dy2 = x4 - x3, y4 - y3
+    d = dx1 * dy2 - dy1 * dx2
+    scale = math.hypot(dx1, dy1) * math.hypot(dx2, dy2) if apparent else 1.0
+    if d == 0 or abs(d) < 1e-12 * scale:
         return None
-    t = ((x3 - x1) * (y4 - y3) - (y3 - y1) * (x4 - x3)) / d
-    u = ((x3 - x1) * (y2 - y1) - (y3 - y1) * (x2 - x1)) / d
-    if 0.0 <= t <= 1.0 and 0.0 <= u <= 1.0:
-        return (x1 + t * (x2 - x1), y1 + t * (y2 - y1))
+    t = ((x3 - x1) * dy2 - (y3 - y1) * dx2) / d
+    u = ((x3 - x1) * dy1 - (y3 - y1) * dx1) / d
+    on_geometry = 0.0 <= t <= 1.0 and 0.0 <= u <= 1.0
+    if on_geometry != apparent:
+        return (x1 + t * dx1, y1 + t * dy1)
     return None
