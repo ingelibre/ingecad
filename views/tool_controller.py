@@ -2195,7 +2195,19 @@ class ToolController(QObject):
                 self._merge_timer.start()
 
     def _run_deferred_regen(self) -> None:
-        self.window.regen_in_memory()
+        window = self.window
+        worker = getattr(window, "_regen_worker", None)
+        document = window.document
+        if (worker is not None and document is not None
+                and getattr(worker, "_document", None) is document
+                and getattr(worker, "_revision", None) == document.revision
+                and getattr(worker, "_layout", None) == window._active_layout):
+            # The regen in flight started on this very content: its scene
+            # folds the overlay in. Asking again threw it away and started
+            # over -- every undo on a cadastral sheet waited for two 5 s
+            # regens instead of one (release bench, 2026-12-21).
+            return
+        window.regen_in_memory()
 
     def _invalidate_geometry(self) -> None:
         if self.snap_engine is not None:
