@@ -54,6 +54,7 @@ def apply() -> None:
     _patch_dms_angular_text()
     _patch_linetype_dots()
     _patch_caret_decode()
+    _patch_clipping_node_cycles()
 
 
 def dms_text(degrees: float, dimadec: int, dimdsep: str = ".",
@@ -88,6 +89,48 @@ def dms_text(degrees: float, dimadec: int, dimdsep: str = ".",
         if digits:
             text += (dimdsep or ".") + digits
     return f"{sign}{d}°{m}'{text}\""
+
+
+def _unlink_gh_polygon(polygon) -> None:
+    """Cut the links of a Greiner-Hormann polygon's nodes so plain
+    reference counting frees them."""
+    node = polygon.first
+    polygon.first = None
+    while node is not None:
+        following = node.next
+        node.next = node.prev = node.neighbor = None
+        node = following
+
+
+def _patch_clipping_node_cycles() -> None:
+    """Clipping polygons leave no garbage for the cycle collector.
+
+    ezdxf clips each primitive drawn inside a clipped block reference with
+    a Greiner-Hormann pass whose vertex nodes form a ring (``next``,
+    ``prev``, ``neighbor``), and drops the ring afterwards: only the cycle
+    collector frees it. A regen of a 250-object cadastral plan left 680 000
+    such nodes, and the collection after it froze the window 1.5 s after
+    every undo (release bench, 2026-12-21). Unlinked here, they are freed
+    the moment the clip returns.
+    """
+    from ezdxf.math import clipping
+
+    original = clipping.clip_arbitrary_polygons
+    if getattr(original, "_ingecad_patch", False):
+        return
+    GHPolygon = clipping.GHPolygon
+
+    def clip_arbitrary_polygons(clipper, subject):
+        gh_clipper = GHPolygon.from_vec2(clipper)
+        gh_subject = GHPolygon.from_vec2(subject)
+        try:
+            return gh_clipper.intersection(gh_subject)
+        finally:
+            _unlink_gh_polygon(gh_clipper)
+            _unlink_gh_polygon(gh_subject)
+
+    clip_arbitrary_polygons._ingecad_patch = True
+    clipping.clip_arbitrary_polygons = clip_arbitrary_polygons
 
 
 def _patch_dms_angular_text() -> None:

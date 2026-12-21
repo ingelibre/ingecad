@@ -45,9 +45,14 @@ their viewports, and fixes to printing, ORTHO, object snap and undo.
   finished command no longer comes back with the next one's answers (#152).
 - **Drawing on a large plan is smoother.** HATCH by a point looks around
   the point first instead of taking apart every block on screen: on a
-  10 000-object plan a pick went from 5.6 s to 1.3 s. An undo no longer
+  10 000-object plan a pick went from 5.6 s to 0.45 s. An undo no longer
   queues a redraw of the whole plan, which froze the window for about 3 s
   just as the next thing was being drawn.
+- **Undo freezes less on big plans.** Undoing a paste or a COPY of
+  thousands of objects takes them out in one pass instead of one by one,
+  and a plan with clipped block references no longer leaves the drawing's
+  clipping work for Python's garbage collector, which froze the window
+  about 1.5 s after every undo on a cadastral plan.
 - **Plugins, level 3 of the contract** (#151): geometry a plugin draws from
   its own data can be marked so it is only edited together with its source
   (and only while that plugin is on), plugins can give the assistant tools
