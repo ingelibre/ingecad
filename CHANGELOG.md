@@ -43,6 +43,17 @@ their viewports, and fixes to printing, ORTHO, object snap and undo.
   each block parameter. The file it wrote was right.
 - **The command line completes the plugins' commands**, and the prompt of a
   finished command no longer comes back with the next one's answers (#152).
+- **Drawing on a large plan is smoother.** HATCH by a point looks around
+  the point first instead of taking apart every block on screen: on a
+  10 000-object plan a pick went from 5.6 s to 1.3 s. An undo no longer
+  queues a redraw of the whole plan, which froze the window for about 3 s
+  just as the next thing was being drawn.
+- **Plugins, level 3 of the contract** (#151): geometry a plugin draws from
+  its own data can be marked so it is only edited together with its source
+  (and only while that plugin is on), plugins can give the assistant tools
+  of their own, and put controls beside the current layer. Tab and
+  Shift+Tab can move between a plugin tool's own fields (#155).
+- **Terrain: France** -- IGN's coordinate systems and imagery (#138).
 - **Object snaps stay quick on a road plan**, and Intersection always
   answers (#111).
 - **The selection rectangle of a text is where the text is drawn.**
@@ -56,7 +67,7 @@ their viewports, and fixes to printing, ORTHO, object snap and undo.
   leaving the window half-way through it (#175).
 - **Terrain:** a damaged or oversized KMZ is reported, and a map tile cut
   short by the connection is no longer kept as a good one.
-- **Languages:** first Hindi strings (#158); French and Korean are complete again, Roads speaks both,
+- **Languages:** Spanish (Spain) (#169), first Hindi strings (#158); French and Korean are complete again, Roads speaks both,
   and the Windows installer speaks Korean.
 
 ## v0.8.0 — 2026-11-10
