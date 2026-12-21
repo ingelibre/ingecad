@@ -42,6 +42,11 @@ New, made necessary by what 0.15 does differently:
   points 0.15 computes from its fit points: one knot too many, and ezdxf
   cannot build the curve. It goes out as degree 3, as ODA writes it; the
   curves match ODA's to 0.000 % of their size.
+- **A dynamic block's expression logged a false error** ("Invalid DXF code 1
+  for AcDbEvalExpr.value_code -9999"). 0.15 starts `value_code` at -9999
+  ("none") but still tested for 0 to let the empty 1 before the 70 through,
+  so every plan with dynamic blocks was saved "with a warning" (36 times on
+  a 10 000-object plan). The DWG it writes is byte for byte the same.
 
 ODA as the judge, 119 corpus drawings through IngeCAD's whole save path
 (load, intermediate DXF, `dxf2dwg`), 0.14.8597 stack against this one: 105

@@ -13,11 +13,9 @@ tools/libredwg-patches/README.md, "Current state":
   RADIM/DMDIM annotation-scale contexts are stable
   SPLINE:  the cubic control points of a fit spline go out as degree 3
 
-diff --git a/include/dwg.h b/include/dwg.h
-index cc6b330..c6cf94f 100644
 --- a/include/dwg.h
 +++ b/include/dwg.h
-@@ -12082,6 +12082,8 @@ EXPORT int dwg_setup_ACSH_SPHERE_CLASS (Dwg_Object *obj);
+@@ -12082,6 +12082,8 @@
  EXPORT int dwg_setup_ACSH_TORUS_CLASS (Dwg_Object *obj);
  EXPORT int dwg_setup_ACSH_WEDGE_CLASS (Dwg_Object *obj);
  EXPORT int dwg_setup_ALDIMOBJECTCONTEXTDATA (Dwg_Object *obj);
@@ -26,7 +24,7 @@ index cc6b330..c6cf94f 100644
  EXPORT int dwg_setup_ASSOC2DCONSTRAINTGROUP (Dwg_Object *obj);
  EXPORT int dwg_setup_ASSOCDEPENDENCY (Dwg_Object *obj);
  EXPORT int dwg_setup_ASSOCDIMDEPENDENCYBODY (Dwg_Object *obj);
-@@ -12288,7 +12290,6 @@ EXPORT int dwg_setup_ASSOCARRAYRECTANGULARPARAMETERS (Dwg_Object *obj);
+@@ -12288,7 +12290,6 @@
    EXPORT int dwg_setup_CONTEXTDATAMANAGER (Dwg_Object *obj);
    EXPORT int dwg_setup_CSACDOCUMENTOPTIONS (Dwg_Object *obj);
    EXPORT int dwg_setup_CURVEPATH (Dwg_Object *obj);
@@ -34,7 +32,7 @@ index cc6b330..c6cf94f 100644
    EXPORT int dwg_setup_DYNAMICBLOCKPROXYNODE (Dwg_Object *obj);
    EXPORT int dwg_setup_GEOMAPIMAGE (Dwg_Object *obj);
    EXPORT int dwg_setup_MOTIONPATH (Dwg_Object *obj);
-@@ -12296,7 +12297,6 @@ EXPORT int dwg_setup_ASSOCARRAYRECTANGULARPARAMETERS (Dwg_Object *obj);
+@@ -12296,7 +12297,6 @@
    EXPORT int dwg_setup_ORDDIMOBJECTCONTEXTDATA (Dwg_Object *obj);
    EXPORT int dwg_setup_POINTPATH (Dwg_Object *obj);
    EXPORT int dwg_setup_RADIMLGOBJECTCONTEXTDATA (Dwg_Object *obj);
@@ -42,8 +40,6 @@ index cc6b330..c6cf94f 100644
    EXPORT int dwg_setup_SUNSTUDY (Dwg_Object *obj);
    EXPORT int dwg_setup_TVDEVICEPROPERTIES (Dwg_Object *obj);
    //EXPORT int dwg_setup_ABSHDRAWINGSETTINGS (Dwg_Object *obj);
-diff --git a/src/classes.inc b/src/classes.inc
-index a71f29b..f5252a9 100644
 --- a/src/classes.inc
 +++ b/src/classes.inc
 @@ -453,9 +453,9 @@
@@ -58,8 +54,6 @@ index a71f29b..f5252a9 100644
    DEBUGGING_CLASS_DXF (ACTION, RADIMLGOBJECTCONTEXTDATA, ACDB_RADIMLGOBJECTCONTEXTDATA_CLASS)
    UNSTABLE_CLASS_DXF_ALLOW_DXF (ACTION, MLEADEROBJECTCONTEXTDATA, ACDB_MLEADEROBJECTCONTEXTDATA_CLASS)
    DEBUGGING_CLASS     (ACTION, ACMECOMMANDHISTORY)
-diff --git a/src/common_entity_data.spec b/src/common_entity_data.spec
-index afe7549..ed81fb4 100644
 --- a/src/common_entity_data.spec
 +++ b/src/common_entity_data.spec
 @@ -329,8 +329,14 @@
@@ -79,11 +73,9 @@ index afe7549..ed81fb4 100644
            {
              FIELD_BINARY (preview, _ent->preview_size, 310);
            }
-diff --git a/src/dwg.spec b/src/dwg.spec
-index 3d580ce..69aca81 100644
 --- a/src/dwg.spec
 +++ b/src/dwg.spec
-@@ -2484,7 +2484,13 @@ DWG_ENTITY (SPLINE)
+@@ -2484,7 +2484,13 @@
    DXF { VALUE_RD (0.0, 210); VALUE_RD (0.0, 220); VALUE_RD (1.0, 230);
          VALUE_BL (_obj->flag & ~0x420, 70);
        }
@@ -98,7 +90,7 @@ index 3d580ce..69aca81 100644
  
    if (FIELD_VALUE (scenario) & 1) { // spline
      FIELD_B (rational, 0); // flag bit 2
-@@ -5825,10 +5831,35 @@ DWG_ENTITY (PROXY_ENTITY)
+@@ -5825,10 +5831,35 @@
    SINCE (R_2000b) {
      FIELD_BL (class_id, 91); // R2000+, ODA 20.4.90
    }
@@ -136,7 +128,7 @@ index 3d580ce..69aca81 100644
      LOG_TRACE ("> maint_version: %x\n", _obj->maint_version);
      LOG_TRACE ("> dwg_version: %x\n", _obj->dwg_version);
    }
-@@ -5836,14 +5867,14 @@ DWG_ENTITY (PROXY_ENTITY)
+@@ -5836,14 +5867,14 @@
    // from DXF or an older version only DXF 95 is set
    if (!FIELD_VALUE (dwg_version) && !FIELD_VALUE (maint_version))
      {
@@ -154,7 +146,7 @@ index 3d580ce..69aca81 100644
      DXF {
        FIELD_BLx (version, 95);
      }
-@@ -5969,10 +6000,10 @@ DWG_ENTITY (PROXY_ENTITY)
+@@ -5969,10 +6000,10 @@
                unsigned code = _obj->objids[rcount1]->handleref.code;
                switch (code)
                  {
@@ -169,7 +161,7 @@ index 3d580ce..69aca81 100644
                  default: LOG_ERROR ("Illegal %s objids[%u].code %u", obj->name,
                                      rcount1, code);
                  }
-@@ -6013,17 +6044,37 @@ DWG_OBJECT (PROXY_OBJECT)
+@@ -6013,17 +6044,37 @@
    SINCE (R_2000b) {
      FIELD_BL (class_id, 91); // R2000+, ODA 20.4.90
    }
@@ -210,7 +202,7 @@ index 3d580ce..69aca81 100644
      DXF {
        FIELD_BLx (version, 95);
      }
-@@ -6131,10 +6182,10 @@ DWG_OBJECT (PROXY_OBJECT)
+@@ -6131,10 +6182,10 @@
            unsigned code = _obj->objids[rcount1]->handleref.code;
            switch (code)
              {
@@ -225,11 +217,9 @@ index 3d580ce..69aca81 100644
              default: LOG_ERROR ("Illegal %s objids[%u].code %u", obj->name,
                                  rcount1, code);
              }
-diff --git a/src/dwg2.spec b/src/dwg2.spec
-index 02b8682..e52e1e8 100644
 --- a/src/dwg2.spec
 +++ b/src/dwg2.spec
-@@ -4855,16 +4855,6 @@ DWG_OBJECT (ANGDIMOBJECTCONTEXTDATA)
+@@ -4855,16 +4855,6 @@
    START_OBJECT_HANDLE_STREAM;
  DWG_OBJECT_END
  
@@ -246,7 +236,7 @@ index 02b8682..e52e1e8 100644
  DWG_OBJECT (ORDDIMOBJECTCONTEXTDATA)
    HANDLE_UNKNOWN_BITS;
    AcDbAnnotScaleObjectContextData_fields;
-@@ -4875,15 +4865,6 @@ DWG_OBJECT (ORDDIMOBJECTCONTEXTDATA)
+@@ -4875,15 +4865,6 @@
    START_OBJECT_HANDLE_STREAM;
  DWG_OBJECT_END
  
@@ -262,7 +252,7 @@ index 02b8682..e52e1e8 100644
  DWG_OBJECT (RADIMLGOBJECTCONTEXTDATA)
    HANDLE_UNKNOWN_BITS;
    AcDbAnnotScaleObjectContextData_fields;
-@@ -4933,6 +4914,27 @@ DWG_OBJECT (DATALINK)
+@@ -4933,6 +4914,27 @@
    START_OBJECT_HANDLE_STREAM;
  DWG_OBJECT_END
  
@@ -290,11 +280,20 @@ index 02b8682..e52e1e8 100644
  DWG_OBJECT (ALDIMOBJECTCONTEXTDATA)
    HANDLE_UNKNOWN_BITS;
    AcDbAnnotScaleObjectContextData_fields;
-diff --git a/src/in_dxf.c b/src/in_dxf.c
-index b96a37c..9cfd111 100644
 --- a/src/in_dxf.c
 +++ b/src/in_dxf.c
-@@ -12348,6 +12348,39 @@ dxf_field_hdl_code (const Dwg_Object *restrict obj, const char *restrict name,
+@@ -9961,7 +9961,9 @@
+       else if (evalexpr_value_code (pair->code)
+                && evalexpr_value_code (pair->code) != ee->value_code)
+         {
+-          if (pair->code != 1 || ee->value_code) // the 1 before 70 is empty
++          // the 1 before 70 is empty; value_code is still the -9999
++          // ("none") it starts with, not 0
++          if (pair->code != 1 || ee->value_code != -9999)
+             LOG_ERROR ("Invalid DXF code %d for %s.value_code %d", pair->code,
+                        "AcDbEvalExpr", (int)ee->value_code);
+         }
+@@ -12348,6 +12350,39 @@
    return code;
  }
  
@@ -334,7 +333,7 @@ index b96a37c..9cfd111 100644
  static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
      char *restrict name, char *restrict dxfname, Bit_Chain *restrict dat,
      Dwg_Data *restrict dwg, BITCODE_BL ctrl_id, BITCODE_BL *i_p)
-@@ -13562,6 +13595,8 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
+@@ -13562,6 +13597,8 @@
                               (unsigned)si, ARGS_REF (o->sections[si]));
                  }
              }
@@ -343,7 +342,7 @@ index b96a37c..9cfd111 100644
            // valid ownerhandle, if not XRECORD with an ownerhandle already
            else if (pair->code == 330
                     && (obj->fixedtype != DWG_TYPE_XRECORD
-@@ -13579,9 +13614,16 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
+@@ -13579,9 +13616,16 @@
                LOG_TRACE ("%s.ownerhandle = " FORMAT_REF " [H 330]\n", name,
                           ARGS_REF (owh));
              }
@@ -360,7 +359,7 @@ index b96a37c..9cfd111 100644
            if (pair->code == 360 && in_xdict)
              {
                BITCODE_H xdic = dwg_add_handleref (dwg, 3, pair->value.u, obj);
-@@ -13619,6 +13661,8 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
+@@ -13619,6 +13663,8 @@
              }
            // fall through
          case 340:
@@ -369,7 +368,7 @@ index b96a37c..9cfd111 100644
            if (pair->code == 340 && strEQc (name, "GROUP"))
              {
                Dwg_Object_GROUP *o = obj->tio.object->tio.GROUP;
-@@ -16699,7 +16743,7 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
+@@ -16699,7 +16745,7 @@
                         && (pair->code == 2 || pair->code == 210
                             || pair->code == 220 || pair->code == 230))
                  ; // ignore the POLYLINE elevation.x,y. DXF artifacts
@@ -378,7 +377,7 @@ index b96a37c..9cfd111 100644
                         && (pair->code == 16 || pair->code == 26
                             || pair->code == 36))
                  ; // ignore arc definition point for subtypes without
-@@ -16762,8 +16806,10 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
+@@ -16762,8 +16808,10 @@
                      o->data_size = pair->value.i;
                    else if (pair->code == 95)
                      {
@@ -391,7 +390,7 @@ index b96a37c..9cfd111 100644
                      }
                    else if (pair->code == 70)
                      o->from_dxf = pair->value.i;
-@@ -16808,8 +16854,10 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
+@@ -16808,8 +16856,10 @@
                      o->data_size = pair->value.i;
                    else if (pair->code == 95)
                      {
@@ -404,11 +403,9 @@ index b96a37c..9cfd111 100644
                      }
                    else if (pair->code == 70)
                      o->from_dxf = pair->value.i;
-diff --git a/src/objects.c b/src/objects.c
-index 7cc3158..d864cdd 100644
 --- a/src/objects.c
 +++ b/src/objects.c
-@@ -878,7 +878,7 @@ in_word_set (const char *str, size_t len)
+@@ -878,7 +878,7 @@
  #line 123 "src/objects.in"
        {(int)(size_t)&((struct stringpool_t *)0)->stringpool_str81,                    "REPEAT",                     DWG_TYPE_REPEAT,	1,	STABLE},
  #line 334 "src/objects.in"
@@ -417,7 +414,7 @@ index 7cc3158..d864cdd 100644
        {-1},
  #line 270 "src/objects.in"
        {(int)(size_t)&((struct stringpool_t *)0)->stringpool_str84,                        "DATATABLE",                         DWG_TYPE_DATATABLE,	0,	UNSTABLE},
-@@ -886,7 +886,7 @@ in_word_set (const char *str, size_t len)
+@@ -886,7 +886,7 @@
  #line 304 "src/objects.in"
        {(int)(size_t)&((struct stringpool_t *)0)->stringpool_str86,                           "LAYOUT",                            DWG_TYPE_LAYOUT,	0,	STABLE},
  #line 280 "src/objects.in"
@@ -426,11 +423,9 @@ index 7cc3158..d864cdd 100644
        {-1},
  #line 136 "src/objects.in"
        {(int)(size_t)&((struct stringpool_t *)0)->stringpool_str89,                 "TOLERANCE",                  DWG_TYPE_TOLERANCE,	1,	STABLE},
-diff --git a/src/objects.in b/src/objects.in
-index 30763da..6c4fff1 100644
 --- a/src/objects.in
 +++ b/src/objects.in
-@@ -277,7 +277,7 @@ GCC46_DIAG_IGNORE(-Wmissing-field-initializers)
+@@ -277,7 +277,7 @@
  "DIMASSOC",                         "DIMASSOC",                          DWG_TYPE_DIMASSOC,	0,	STABLE
  "DIMSTYLE",                         "DIMSTYLE",                          DWG_TYPE_DIMSTYLE,	0,	STABLE
  "DIMSTYLE_CONTROL",                 "DIMSTYLE_CONTROL",                  DWG_TYPE_DIMSTYLE_CONTROL,	0,	STABLE
@@ -439,7 +434,7 @@ index 30763da..6c4fff1 100644
  "DUMMY",                            "DUMMY",                             DWG_TYPE_DUMMY,	0,	STABLE
  "DWFDEFINITION",                    "DWFDEFINITION",                     DWG_TYPE_DWFDEFINITION,	0,	STABLE
  "DYNAMICBLOCKPROXYNODE",            "ACAD_DYNAMICBLOCKPROXYNODE",        DWG_TYPE_DYNAMICBLOCKPROXYNODE,	0,	DEBUGGING
-@@ -331,7 +331,7 @@ GCC46_DIAG_IGNORE(-Wmissing-field-initializers)
+@@ -331,7 +331,7 @@
  "POINTPATH",                        "ACDBPOINTPATH",                     DWG_TYPE_POINTPATH,	0,	DEBUGGING
  "PROXY_OBJECT",                     "ACAD_PROXY_OBJECT",                 DWG_TYPE_PROXY_OBJECT,	0,	UNSTABLE
  "RADIMLGOBJECTCONTEXTDATA",         "ACDB_RADIMLGOBJECTCONTEXTDATA_CLASS",  DWG_TYPE_RADIMLGOBJECTCONTEXTDATA,	0,	DEBUGGING
@@ -448,11 +443,9 @@ index 30763da..6c4fff1 100644
  "RAPIDRTRENDERSETTINGS",            "RAPIDRTRENDERSETTINGS",             DWG_TYPE_RAPIDRTRENDERSETTINGS,	0,	UNSTABLE
  "RASTERVARIABLES",                  "RASTERVARIABLES",                   DWG_TYPE_RASTERVARIABLES,	0,	STABLE
  "RENDERENTRY",                      "RENDERENTRY",                       DWG_TYPE_RENDERENTRY,	0,	UNSTABLE
-diff --git a/src/out_dxf.c b/src/out_dxf.c
-index 7f5a47a..9aa0492 100644
 --- a/src/out_dxf.c
 +++ b/src/out_dxf.c
-@@ -3170,10 +3170,15 @@ dxf_write_unknown_entity (Bit_Chain *restrict dat,
+@@ -3170,10 +3170,15 @@
             klass ? (long)dxf_class_number (dat, dwg, obj->type) : 0L);
    // Group 95 must be decimal: dxf_read_rl parses it decimal, a hex value
    // desyncs the reader.
@@ -471,7 +464,7 @@ index 7f5a47a..9aa0492 100644
    fprintf (dat->fh, "%3i\r\n%6i\r\n", 70, 0);
    if (obj->tio.entity->preview_exists && obj->tio.entity->preview
        && obj->tio.entity->preview_size)
-@@ -3305,8 +3310,36 @@ dxf_write_unknown_entity (Bit_Chain *restrict dat,
+@@ -3305,9 +3310,37 @@
  /* returns 0 on success
   */
  static int
@@ -487,7 +480,7 @@ index 7f5a47a..9aa0492 100644
 +static int
  dwg_dxf_variable_type (const Dwg_Data *restrict dwg, Bit_Chain *restrict dat,
                         Dwg_Object *restrict obj)
-+{
+ {
 +  int error = dwg_dxf_variable_type_class (dwg, dat, obj);
 +  if ((error & (DWG_ERR_NOTYETSUPPORTED | DWG_ERR_UNHANDLEDCLASS))
 +      && obj->supertype == DWG_SUPERTYPE_ENTITY
@@ -505,6 +498,7 @@ index 7f5a47a..9aa0492 100644
 +dwg_dxf_variable_type_class (const Dwg_Data *restrict dwg,
 +                             Bit_Chain *restrict dat,
 +                             Dwg_Object *restrict obj)
- {
++{
    int i;
    Dwg_Class *klass;
+   int is_entity;
