@@ -19,6 +19,10 @@ def win(qapp, clean_settings):
     w = MainWindow()
     w.resize(1200, 800)
     w.show()
+    # Xvfb has no window manager: a keystroke to an inactive window goes
+    # nowhere (see test_smoke's Ctrl+Z test)
+    w.activateWindow()
+    QTest.qWaitForWindowActive(w, 5000)
     qapp.processEvents()
     w.new_document()
     yield w
