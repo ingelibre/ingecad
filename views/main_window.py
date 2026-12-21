@@ -1082,10 +1082,13 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
                 self.history.execute(drafting.SetGridCommand(major=value))
         elif name == "SNAPANG":
             try:
-                value = float(text.replace(",", ".")) % 360.0
+                value = float(text.replace(",", "."))
             except ValueError:
+                value = math.nan
+            if not math.isfinite(value):
                 self.command_line.echo(tr("Requires a numeric value."))
                 return
+            value %= 360.0
             if self.document is not None:
                 self.history.execute(drafting.SetGridCommand(angle=value))
             value = f"{value:g}"

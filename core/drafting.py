@@ -295,6 +295,10 @@ class SetGridCommand(Command):
                  snap: Optional[float] = None,
                  major: Optional[int] = None,
                  angle: Optional[float] = None) -> None:
+        if angle is not None and not math.isfinite(float(angle)):
+            # refused before anything is written: a nan would go into the
+            # file's VPORT entry
+            raise ValueError("SNAPANG must be a finite angle")
         self.name = "DSETTINGS"
         self.values = {"grid": grid, "snap": snap, "major": major,
                        "angle": angle}

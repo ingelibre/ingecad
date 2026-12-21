@@ -4263,13 +4263,17 @@ class ToolController(QObject):
 
     def snap_frame(self):
         """The current UCS turned by SNAPANG: what the snap grid, the grid
-        on screen and ORTHO follow. Without a SNAPANG it is the UCS."""
+        on screen and ORTHO follow. Without a SNAPANG it is the UCS.
+        SNAPANG is the model's (its *Active viewport): a sheet and the block
+        editor keep the world, as the UCS does there."""
         from core import drafting, ucs
 
         frame = self.current_ucs()
         document = getattr(self.window, "document", None)
+        if not ucs._in_model(document):
+            return frame
         try:
-            turn = drafting.snap_angle(document.doc) if document is not None else 0.0
+            turn = drafting.snap_angle(document.doc)
         except Exception:
             turn = 0.0
         if not turn:
