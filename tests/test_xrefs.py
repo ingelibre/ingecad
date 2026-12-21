@@ -519,3 +519,57 @@ def test_browsing_to_a_block_already_defined_asks_to_redefine(qapp, tmp_path,
     finally:
         win.document.dirty = False
         win.close()
+
+
+def test_the_palette_points_a_moved_image_or_drawing_at_its_new_place(qapp, tmp_path):
+    """#164: an image or a drawing whose folder moved stayed "Not found":
+    the palette had no way to point it at the file where it is now."""
+    import shutil
+
+    from PySide6.QtGui import QColor, QImage
+
+    from core import actions
+    from core.i18n import tr
+    from views.main_window import MainWindow
+
+    _referenced(tmp_path)
+    old = tmp_path / "fotos" / "foto.png"
+    old.parent.mkdir()
+    img = QImage(8, 4, QImage.Format_RGB32)
+    img.fill(QColor("red"))
+    img.save(str(old))
+    win = MainWindow()
+    win.maybe_save_changes = lambda: True
+    try:
+        win.open_path(_host(tmp_path))
+        while win._open_thread is not None:
+            qapp.processEvents()
+        win.tools._execute(actions.attach_image(str(old), (8, 4), (0, 0), 1.0))
+        moved = tmp_path / "otra" / "foto.png"
+        moved.parent.mkdir()
+        shutil.move(old, moved)
+        new_topo = tmp_path / "otra" / "topo.dxf"
+        shutil.move(tmp_path / "topo.dxf", new_topo)
+        panel = win._xrefs_panel
+
+        def row(name):
+            panel.refresh()
+            r = next(r for r in range(panel.table.rowCount())
+                     if panel.table.item(r, 0).text() == name)
+            return r, panel.table.item(r, 1).text()
+
+        for name, where in (("foto", moved), ("topo", new_topo)):
+            r, status = row(name)
+            assert status == tr("Not found")
+            panel.table.selectRow(r)
+            assert panel.path_btn.isEnabled()
+            panel.choose_file = lambda *_a, w=where: str(w)
+            panel.path_btn.click()
+            assert row(name)[1] == tr("Loaded")
+        win._cmd_undo()
+        assert row("topo")[1] == tr("Not found")
+        win._cmd_undo()
+        assert row("foto")[1] == tr("Not found")
+    finally:
+        win.document.dirty = False
+        win.close()

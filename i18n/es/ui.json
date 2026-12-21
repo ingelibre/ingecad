@@ -2323,5 +2323,8 @@
   "Specify number of items or [Fill entire path] <{current}>:": "Precise el número de elementos o [Rellenar todo el camino(F)] <{current}>:",
   "{n} items fit on the path.": "Caben {n} elementos en el camino.",
   "Path Array": "Matriz de camino",
-  "Right-click in the drawing area, with no command running and objects selected:": "Clic derecho en el área de dibujo, sin comando en curso y con objetos designados:"
+  "Right-click in the drawing area, with no command running and objects selected:": "Clic derecho en el área de dibujo, sin comando en curso y con objetos designados:",
+  "Change Path...": "Cambiar ruta...",
+  "Xref {name} now points to {path}.": "La referencia {name} apunta ahora a {path}.",
+  "Image now points to {path}.": "La imagen apunta ahora a {path}."
 }

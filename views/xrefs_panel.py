@@ -13,6 +13,8 @@ and the picture agree whichever way the user went.
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QHBoxLayout, QHeaderView, QMenu, QPushButton,
                                QTableWidget, QTableWidgetItem, QVBoxLayout,
@@ -44,8 +46,11 @@ class XrefsPanel(QWidget):
         self.detach_btn = QPushButton(tr("Detach"), self)
         self.reload_btn = QPushButton(tr("Reload"), self)
         self.unload_btn = QPushButton(tr("Unload"), self)
+        # AutoCAD's Found At field with its Browse button: a reference whose
+        # file moved is pointed at it again (#164)
+        self.path_btn = QPushButton(tr("Change Path..."), self)
         for button in (self.attach_btn, self.detach_btn, self.reload_btn,
-                       self.unload_btn):
+                       self.unload_btn, self.path_btn):
             button.setFocusPolicy(Qt.NoFocus)
             row.addWidget(button)
         layout.addLayout(row)
@@ -61,6 +66,7 @@ class XrefsPanel(QWidget):
         self.detach_btn.clicked.connect(self._detach)
         self.reload_btn.clicked.connect(self._reload)
         self.unload_btn.clicked.connect(self._unload)
+        self.path_btn.clicked.connect(self._change_path)
         self.table.itemSelectionChanged.connect(self._sync_buttons)
         self._sync_buttons()
 
@@ -107,6 +113,7 @@ class XrefsPanel(QWidget):
         self.detach_btn.setEnabled(chosen is not None)
         self.reload_btn.setEnabled(chosen is not None)
         self.unload_btn.setEnabled(chosen is not None and chosen[0] == "dwg")
+        self.path_btn.setEnabled(chosen is not None)
         self.attach_btn.setEnabled(getattr(self.window, "document", None) is not None)
 
     def showEvent(self, event) -> None:  # noqa: N802 - Qt override
@@ -142,6 +149,49 @@ class XrefsPanel(QWidget):
             return
         xrefs.reload(self.window.document, [name])
         self.window.command_line.echo(tr("Xref {name} reloaded.", name=name))
+        self.window.xrefs_changed()
+
+    def _change_path(self) -> None:
+        """Point the selected reference at its file where it is now."""
+        chosen = self.selected()
+        document = getattr(self.window, "document", None)
+        if chosen is None or document is None:
+            return
+        host = getattr(document, "path", None)
+        if chosen[0] == "dwg":
+            block = document.doc.blocks.get(chosen[1])
+            old = xrefs.xref_path_of(block) if block is not None else ""
+            caption = tr("Select Reference File")
+            name_filter = tr("Drawings (*.dwg *.dxf);;All files (*)")
+        else:
+            image_def = document.doc.entitydb.get(chosen[1])
+            old = str(image_def.dxf.get("filename", "")) if image_def is not None else ""
+            caption = tr("Select Image File")
+            name_filter = tr("Images (*.png *.jpg *.jpeg *.bmp *.tif *.tiff *.gif);;"
+                             "All files (*)")
+        found = xrefs.resolve_path(host, old)
+        path = self.choose_file(caption, name_filter,
+                                found or (Path(host).parent if host else None))
+        if path:
+            self.set_path(chosen, path)
+
+    def choose_file(self, caption, name_filter, preferred) -> str:
+        """The file dialog, apart so a test can answer it."""
+        from views import file_dialogs
+
+        return file_dialogs.get_open_file(self.window, caption, name_filter,
+                                          preferred=preferred)
+
+    def set_path(self, chosen, path: str) -> None:
+        kind, key = chosen
+        if kind == "dwg":
+            self.window.tools._execute(xrefs.SetXrefPathCommand(key, path))
+            self.window.command_line.echo(
+                tr("Xref {name} now points to {path}.", name=key, path=path))
+        else:
+            self.window.tools._execute(xrefs.SetImagePathCommand(key, path))
+            self.window.command_line.echo(
+                tr("Image now points to {path}.", path=path))
         self.window.xrefs_changed()
 
     def _unload(self) -> None:

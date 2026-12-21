@@ -590,6 +590,52 @@ class SetXrefPathCommand(Command):
         document.dirty = True
 
 
+class SetImagePathCommand(Command):
+    """The palette's path change for an image (AutoCAD's Found At / Browse):
+    the IMAGEDEF points at the file where it is now (#164). The image's
+    size in pixels follows the new file when it can be read, as the image
+    is drawn from it."""
+
+    name = "IMAGE Path"
+    needs_regen = True
+
+    def __init__(self, handle: str, new_path: str) -> None:
+        self.handle = handle
+        self.new_path = new_path
+        self._old: dict = {}
+
+    def _definition(self, document):
+        image_def = document.doc.entitydb.get(self.handle)
+        if image_def is None or image_def.dxftype() != "IMAGEDEF":
+            return None
+        return image_def
+
+    def do(self, document) -> None:
+        image_def = self._definition(document)
+        if image_def is None:
+            return
+        self._old = {key: image_def.dxf.get(key)
+                     for key in ("filename", "image_size")}
+        image_def.dxf.filename = self.new_path
+        try:
+            import PIL.Image
+
+            with PIL.Image.open(self.new_path) as picture:
+                image_def.dxf.image_size = picture.size
+        except Exception:  # noqa: BLE001 -- a file PIL cannot read keeps its size
+            pass
+        document.dirty = True
+
+    def undo(self, document) -> None:
+        image_def = self._definition(document)
+        if image_def is None:
+            return
+        for key, value in self._old.items():
+            if value is not None:
+                image_def.dxf.set(key, value)
+        document.dirty = True
+
+
 class SetXrefOverlayCommand(Command):
     """-XREF Overlay / Attach on an existing xref: flip its reference type."""
 
