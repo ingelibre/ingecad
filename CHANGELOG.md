@@ -83,7 +83,7 @@ their viewports, and fixes to printing, ORTHO, object snap and undo.
   leaving the window half-way through it (#175).
 - **Terrain:** a damaged or oversized KMZ is reported, and a map tile cut
   short by the connection is no longer kept as a good one.
-- **Languages:** Spanish (Spain) (#169), first Hindi strings (#158); French and Korean are complete again, Roads speaks both,
+- **Languages:** Simplified Chinese (#148), Spanish (Spain) (#169), first Hindi strings (#158); French and Korean are complete again, Roads speaks both,
   and the Windows installer speaks Korean.
 
 ## v0.8.0 — 2026-11-10
