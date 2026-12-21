@@ -1590,16 +1590,27 @@ class ToolController(QObject):
         vx0, vy0, vx1, vy1 = view
         px, py = point
         half = max(vx1 - vx0, vy1 - vy0) / 32.0
-        while half > 0:
-            window = (max(vx0, px - half), max(vy0, py - half),
-                      min(vx1, px + half), min(vy1, py + half))
-            if window == view or (window[0] <= vx0 and window[1] <= vy0
-                                  and window[2] >= vx1 and window[3] >= vy1):
-                break
+        window = (px - half, py - half, px + half, py + half)
+        for _attempt in range(8):
+            window = (max(vx0, window[0]), max(vy0, window[1]),
+                      min(vx1, window[2]), min(vy1, window[3]))
+            if (window[0] <= vx0 and window[1] <= vy0
+                    and window[2] >= vx1 and window[3] >= vy1):
+                break                          # the whole view: trace it
             region = traced(window)
             if region is not None and _strictly_inside(region[0], window):
                 return region
-            half *= 4.0
+            if region is not None:
+                # More curves only split a face, never grow it: the region
+                # the whole view gives lies within this one's box, so the
+                # next window is that box (and a margin)
+                xs = [p[0] for p in region[0]]
+                ys = [p[1] for p in region[0]]
+                pad = max(max(xs) - min(xs), max(ys) - min(ys)) * 0.02 + 1e-9
+                window = (min(xs) - pad, min(ys) - pad, max(xs) + pad, max(ys) + pad)
+            else:
+                half *= 2.0
+                window = (px - half, py - half, px + half, py + half)
         return traced(view)
 
     def _visible_space_rect(self):

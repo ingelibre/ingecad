@@ -246,3 +246,32 @@ def test_a_block_explodes_by_window_to_what_the_whole_block_gives():
     assert sorted(round(_area(i), 6) for i in a[1]) == \
         sorted(round(_area(i), 6) for i in b[1])
     assert len(b[1]) == 1                     # the nested circle, an island
+
+
+def test_a_wall_beyond_the_first_window_still_splits_the_room(qapp):
+    """The search starts in a small window around the point: a wall it
+    does not reach (x = 80) must still cut the room the region comes from,
+    as tracing the whole view does."""
+    from core import actions
+    from views.main_window import MainWindow
+
+    win = MainWindow()
+    try:
+        win.new_document()
+        t = win.tools
+        # the room is one closed polyline: the first window takes it whole,
+        # and alone it closes the whole room around the point
+        t._execute(actions.add_polyline([(0, 0), (100, 0), (100, 60), (0, 60)],
+                                         closed=True))
+        t._execute(actions.add_line((80, 0), (80, 60)))
+        view = win.viewport.view
+        view.width, view.height = 800, 800
+        view.cx, view.cy, view.scale = 500.0, 500.0, 0.75
+        outer, islands = t.hatch_region_at((10, 10))
+        assert _area(outer) == pytest.approx(80 * 60)
+        assert islands == []
+        outer, _ = t.hatch_region_at((90, 10))
+        assert _area(outer) == pytest.approx(20 * 60)
+    finally:
+        win.document.dirty = False
+        win.close()
