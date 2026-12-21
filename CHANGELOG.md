@@ -34,6 +34,15 @@ their viewports, and fixes to printing, ORTHO, object snap and undo.
 - **A wide polyline in a block scaled in X only keeps its height** (#145).
 - **The frame of a viewport on a layer that is off is not shown** (#146).
 - **TRIM takes construction lines and rays** by crossing and by fence (#144).
+- **EXTEND takes rays**: the base point moves back along the ray to the
+  nearest edge (#150).
+- **An image or a drawing whose folder moved can be found again**: the
+  External References palette has a Change Path button (#164).
+- **Saving a plan with dynamic blocks as DWG no longer says "Saved with a
+  warning"** for nothing: the converter's log reported a false error for
+  each block parameter. The file it wrote was right.
+- **The command line completes the plugins' commands**, and the prompt of a
+  finished command no longer comes back with the next one's answers (#152).
 - **Object snaps stay quick on a road plan**, and Intersection always
   answers (#111).
 - **The selection rectangle of a text is where the text is drawn.**
@@ -47,7 +56,7 @@ their viewports, and fixes to printing, ORTHO, object snap and undo.
   leaving the window half-way through it (#175).
 - **Terrain:** a damaged or oversized KMZ is reported, and a map tile cut
   short by the connection is no longer kept as a good one.
-- **Languages:** French and Korean are complete again, Roads speaks both,
+- **Languages:** first Hindi strings (#158); French and Korean are complete again, Roads speaks both,
   and the Windows installer speaks Korean.
 
 ## v0.8.0 — 2026-11-10
