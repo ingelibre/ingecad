@@ -2048,7 +2048,7 @@
   "Selection filter: nothing can be selected.": "Filtre de sélection : rien ne peut être sélectionné.",
   "Selection filter by object type: nothing": "Filtre de sélection par type d'objet : aucun",
   "Enter command name to repeat:": "Entrez le nom de la commande à répéter :",
-  "EXTEND supports LINE, ARC and PLINE for now.": "EXTEND prend en charge LINE, ARC et PLINE pour l'instant.",
+  "EXTEND supports LINE, ARC, PLINE and RAY for now.": "EXTEND prend en charge LINE, ARC, PLINE et RAY pour l'instant.",
   "Current settings: Projection=UCS, Edge=None, Mode={mode}": "Paramètres actuels : Projection=SCU, Arête=Aucune, Mode={mode}",
   "Trim mode|Quick": "Rapide",
   "Trim mode|Standard": "Standard",

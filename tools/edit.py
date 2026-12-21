@@ -1374,8 +1374,20 @@ class _TrimExtendBase(Tool):
             self._replace("EXTEND", entity,
                           [lambda msp, c=center, r=radius, a=arc:
                                msp.add_arc(c, r, a[0], a[1])])
+        elif t == "RAY":
+            # a ray is infinite one way: only its base point can move, back
+            # along the ray to the nearest edge behind it (#150)
+            base, d = entity.dxf.start, entity.dxf.unit_vector
+            seg = (base.x, base.y, base.x + d.x, base.y + d.y)
+            new_seg = editmath.extend_segment(seg, segs, circles, 0.0)
+            if new_seg is None:
+                self.ctx.echo(tr("No boundary edge to extend to."))
+                return
+            self._replace("EXTEND", entity,
+                          [lambda msp, p=new_seg, z=base.z, v=d:
+                               msp.add_ray((p[0], p[1], z), v)])
         else:
-            self.ctx.echo(tr("EXTEND supports LINE, ARC and PLINE for now."))
+            self.ctx.echo(tr("EXTEND supports LINE, ARC, PLINE and RAY for now."))
 
 
 class TrimTool(_TrimExtendBase):

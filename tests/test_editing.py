@@ -1306,3 +1306,22 @@ def test_an_arc_extended_past_zero_degrees_keeps_angles_in_range():
     assert 0.0 <= arc.dxf.start_angle < 360.0
     assert arc.dxf.start_angle == pytest.approx(want)
     assert arc.dxf.end_angle == pytest.approx(90.0)
+
+
+def test_extend_moves_a_ray_base_back_to_the_edge_behind_it():
+    """#150: a ray is infinite one way, so EXTEND moves its base point back
+    along the ray to the nearest edge; direction, layer and colour stay."""
+    h = Harness()
+    ray = h.msp.add_ray((50, 0), (1, 0), dxfattribs={"layer": "AUX", "color": 3})
+    h.msp.add_line((10, -10), (10, 10))
+    h.msp.add_line((-30, -10), (-30, 10))      # farther: not this one
+    h.msp.add_line((80, -10), (80, 10))        # ahead of the base: never
+    tool = ExtendTool(h.ctx)
+    tool.start()
+    tool.on_selection([])
+    tool.on_point((60, 0))
+    (extended,) = h.msp.query("RAY")
+    assert extended is not ray
+    assert (extended.dxf.start.x, extended.dxf.start.y) == pytest.approx((10, 0))
+    assert tuple(extended.dxf.unit_vector) == pytest.approx((1, 0, 0))
+    assert (extended.dxf.layer, extended.dxf.color) == ("AUX", 3)

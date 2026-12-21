@@ -2010,7 +2010,7 @@
   "Selection filter: nothing can be selected.": "선택 필터: 아무것도 선택할 수 없습니다.",
   "Selection filter by object type: nothing": "객체 유형별 선택 필터: 없음",
   "Enter command name to repeat:": "반복할 명령 이름 입력:",
-  "EXTEND supports LINE, ARC and PLINE for now.": "EXTEND는 현재 LINE, ARC, PLINE을 지원합니다.",
+  "EXTEND supports LINE, ARC, PLINE and RAY for now.": "EXTEND는 현재 LINE, ARC, PLINE, RAY를 지원합니다.",
   "Current settings: Projection=UCS, Edge=None, Mode={mode}": "현재 설정: 투영=UCS, 모서리=없음, 모드={mode}",
   "Trim mode|Quick": "빠르게",
   "Trim mode|Standard": "표준",
