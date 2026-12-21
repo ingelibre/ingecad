@@ -47,6 +47,14 @@ New, made necessary by what 0.15 does differently:
   ("none") but still tested for 0 to let the empty 1 before the 70 through,
   so every plan with dynamic blocks was saved "with a warning" (36 times on
   a 10 000-object plan). The DWG it writes is byte for byte the same.
+- **A sheet's main viewport read as off in other programs** (#165). The VX
+  table of an r2000 DWG starts with a record that is no viewport's (off,
+  pointing nowhere); AutoCAD and ODA always write it, and ODA skips the
+  first record. `in_dxf` wrote none, so ODA took the main viewport (id 1)
+  for an off one and the first window became the sheet: the window was
+  gone. In 23 of 30 corpus plans with windows, ODA lost one of them in the
+  DWG saved by IngeCAD; with the placeholder record it keeps every one, as
+  IngeCAD counts them. LibreDWG's `make check` passes.
 
 ODA as the judge, 119 corpus drawings through IngeCAD's whole save path
 (load, intermediate DXF, `dxf2dwg`), 0.14.8597 stack against this one: 105

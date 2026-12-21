@@ -91,3 +91,33 @@ def test_odas_round_trip_keeps_every_floating_viewport(tmp_path):
                        capture_output=True, check=False)
     back = ezdxf.readfile(tmp_path / "back" / "s.dxf").layouts.get("Layout1")
     assert len(L.visible_viewports(back)) == 2, _viewports(back)
+
+
+@pytest.mark.skipif(shutil.which("ODAFileConverter") is None
+                    or not os.environ.get("DISPLAY"),
+                    reason="ODA File Converter (a Qt app) is the development "
+                           "judge only, and needs a display")
+def test_a_sheet_saved_as_dwg_keeps_its_main_viewport_for_oda(tmp_path):
+    """#165: the bundled dxf2dwg wrote the viewports' VX table without the
+    empty first record every classic CAD writes. ODA skips that record, so
+    the main viewport read as off and the first window became the sheet:
+    in another program the window was gone."""
+    from core.encoding import write_dwg_intermediate
+    from formats.dwg_bridge import find_dxf2dwg, write_dwg
+
+    if find_dxf2dwg() is None:
+        pytest.skip("needs the bundled dxf2dwg")
+    document = Document.new()
+    for x in (75, 225):
+        L.AddViewportCommand("Layout1", (x, 100), (130, 120), (0, 0), 120).do(document)
+    (tmp_path / "dwg").mkdir()
+    (tmp_path / "back").mkdir()
+    write_dwg_intermediate(document.doc, tmp_path / "s.dxf")
+    assert write_dwg(tmp_path / "s.dxf", tmp_path / "dwg" / "s.dwg") == []
+    env = {k: v for k, v in os.environ.items() if k != "QT_QPA_PLATFORM"}
+    subprocess.run(["ODAFileConverter", str(tmp_path / "dwg"), str(tmp_path / "back"),
+                    "ACAD2018", "DXF", "0", "1"], timeout=120, env=env,
+                   capture_output=True, check=False)
+    back = ezdxf.readfile(tmp_path / "back" / "s.dxf").layouts.get("Layout1")
+    assert _viewports(back)[0] == (1, 1), _viewports(back)
+    assert len(L.visible_viewports(back)) == 2, _viewports(back)

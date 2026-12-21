@@ -12,6 +12,7 @@ tools/libredwg-patches/README.md, "Current state":
   encode:  a large entity preview no longer skips its bytes
   RADIM/DMDIM annotation-scale contexts are stable
   SPLINE:  the cubic control points of a fit spline go out as degree 3
+  VX:      the first record of the viewports' table is a placeholder
 
 --- a/include/dwg.h
 +++ b/include/dwg.h
@@ -333,7 +334,35 @@ tools/libredwg-patches/README.md, "Current state":
  static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
      char *restrict name, char *restrict dxfname, Bit_Chain *restrict dat,
      Dwg_Data *restrict dwg, BITCODE_BL ctrl_id, BITCODE_BL *i_p)
-@@ -13562,6 +13597,8 @@
+@@ -12860,9 +12895,25 @@
+                 // dwg->object[], invalidating obj. Re-fetch by index before
+                 // dereferencing it again (GHSA-qcxp-m6vj-h5h8).
+                 BITCODE_BL objidx = obj->index;
+-                Dwg_Object_VX_TABLE_RECORD *vx = dwg_add_VX (dwg, "");
+-                Dwg_Object *vxobj = dwg_obj_generic_to_object (vx, &error);
++                Dwg_Object_VX_TABLE_RECORD *vx;
++                Dwg_Object *vxobj;
+                 Dwg_Entity_VIEWPORT *_vobj;
++                // The table's first record is no viewport's: AutoCAD and ODA
++                // always write one, off and pointing nowhere, before the
++                // records of the viewports. ODA skips the first record, so
++                // without it the sheet's main viewport (id 1) was taken
++                // for an off one and the next viewport became the sheet.
++                if (!dwg_find_first_type (dwg, DWG_TYPE_VX_TABLE_RECORD))
++                  {
++                    Dwg_Object_VX_TABLE_RECORD *vx0 = dwg_add_VX (dwg, "");
++                    if (vx0)
++                      {
++                        vx0->is_on = 0;
++                        vx0->viewport = dwg_add_handleref (dwg, 4, 0, NULL);
++                      }
++                  }
++                vx = dwg_add_VX (dwg, "");
++                vxobj = dwg_obj_generic_to_object (vx, &error);
+                 obj = &dwg->object[objidx];
+                 _vobj = obj->tio.entity->tio.VIEWPORT;
+                 vx->is_on = 1; // until its 68 says otherwise (postprocess)
+@@ -13562,6 +13613,8 @@
                               (unsigned)si, ARGS_REF (o->sections[si]));
                  }
              }
@@ -342,7 +371,7 @@ tools/libredwg-patches/README.md, "Current state":
            // valid ownerhandle, if not XRECORD with an ownerhandle already
            else if (pair->code == 330
                     && (obj->fixedtype != DWG_TYPE_XRECORD
-@@ -13579,9 +13616,16 @@
+@@ -13579,9 +13632,16 @@
                LOG_TRACE ("%s.ownerhandle = " FORMAT_REF " [H 330]\n", name,
                           ARGS_REF (owh));
              }
@@ -359,7 +388,7 @@ tools/libredwg-patches/README.md, "Current state":
            if (pair->code == 360 && in_xdict)
              {
                BITCODE_H xdic = dwg_add_handleref (dwg, 3, pair->value.u, obj);
-@@ -13619,6 +13663,8 @@
+@@ -13619,6 +13679,8 @@
              }
            // fall through
          case 340:
@@ -368,7 +397,7 @@ tools/libredwg-patches/README.md, "Current state":
            if (pair->code == 340 && strEQc (name, "GROUP"))
              {
                Dwg_Object_GROUP *o = obj->tio.object->tio.GROUP;
-@@ -16699,7 +16745,7 @@
+@@ -16699,7 +16761,7 @@
                         && (pair->code == 2 || pair->code == 210
                             || pair->code == 220 || pair->code == 230))
                  ; // ignore the POLYLINE elevation.x,y. DXF artifacts
@@ -377,7 +406,7 @@ tools/libredwg-patches/README.md, "Current state":
                         && (pair->code == 16 || pair->code == 26
                             || pair->code == 36))
                  ; // ignore arc definition point for subtypes without
-@@ -16762,8 +16808,10 @@
+@@ -16762,8 +16824,10 @@
                      o->data_size = pair->value.i;
                    else if (pair->code == 95)
                      {
@@ -390,7 +419,7 @@ tools/libredwg-patches/README.md, "Current state":
                      }
                    else if (pair->code == 70)
                      o->from_dxf = pair->value.i;
-@@ -16808,8 +16856,10 @@
+@@ -16808,8 +16872,10 @@
                      o->data_size = pair->value.i;
                    else if (pair->code == 95)
                      {

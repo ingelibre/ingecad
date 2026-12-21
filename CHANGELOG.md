@@ -12,6 +12,10 @@ their viewports, and fixes to printing, ORTHO, object snap and undo.
   the old one. A DWG that cannot be read back is not saved over it.
 - **The previous version stays next to the drawing** as `name.bak`; to
   recover it, rename it to its original extension.
+- **A sheet saved as DWG keeps its windows in other programs** (#165).
+  Other CAD programs took the sheet's first window for the sheet itself, so
+  one window of each drawing was missing there; IngeCAD itself read them
+  all.
 - **The sheets of a DWG open with their viewports on.** Since 0.6.7,
   opening a DWG with several sheets left the viewports of every sheet but
   the current one off: the sheet showed its title block and nothing in its
