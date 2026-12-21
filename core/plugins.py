@@ -328,21 +328,23 @@ class PluginContext:
         self.fold_since(start, name)
 
     # -- level 3 ---------------------------------------------------------------
-    def mark_owner(self, entities, key: str) -> None:
+    def mark_owner(self, entities, key: str, *, plugin_id: str) -> None:
         """Make ``entities`` owners of the derived geometry sharing ``key``
-        (core/derived.py); one undo step."""
+        (core/derived.py); one undo step. The marks bind the user only
+        while the plugin ``plugin_id`` is on."""
         from core.derived import OWNER, MarkCommand
 
-        self.execute(MarkCommand(entities, OWNER, key))
+        self.execute(MarkCommand(entities, OWNER, key, plugin_id))
 
-    def mark_derived(self, entities, key: Optional[str] = None) -> None:
+    def mark_derived(self, entities, key: Optional[str] = None, *,
+                     plugin_id: str) -> None:
         """Make ``entities`` derived from the owner sharing ``key``: the user
         modifies them only together with it, and they show no grips.
         Without a key they are display-only: never picked, never modified by
         the user. One undo step."""
         from core.derived import DERIVED, MarkCommand
 
-        self.execute(MarkCommand(entities, DERIVED, key))
+        self.execute(MarkCommand(entities, DERIVED, key, plugin_id))
 
     def unmark_derived(self, entities) -> None:
         """Clear the owner or derived mark of ``entities``; one undo step."""
@@ -409,6 +411,7 @@ class _Activation:
     reactors: bool = False
     ai_tools: bool = False
     bar_controls: bool = False
+    derived: bool = False
 
 
 # -- where plugins live --------------------------------------------------------
@@ -686,6 +689,10 @@ class PluginManager:
         record = _Activation()
         self._active[plugin_id] = record
         try:
+            from core import derived
+
+            derived.plugin_on(spec.id)        # its derived geometry binds
+            record.derived = True
             # tools first: a command that starts a tool must find it
             host.register_tools(dict(spec.tools), spec.id)
             record.tools = list(spec.tools)
@@ -758,6 +765,10 @@ class PluginManager:
             from core.ai import tools as ai_tools
 
             ai_tools.unregister_plugin_tools(plugin_id)
+        if record.derived:
+            from core import derived
+
+            derived.plugin_off(plugin_id)
         if record.grip_types:
             from core import select
 

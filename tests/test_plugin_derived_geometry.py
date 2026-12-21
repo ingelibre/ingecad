@@ -16,6 +16,9 @@ from core import derived
 from core.plugins import API_VERSION, PluginContext
 
 
+PLUGIN = "walls"                  # the plugin that marks, on for each test
+
+
 @pytest.fixture
 def win(qapp, clean_settings):
     from views.main_window import MainWindow
@@ -24,7 +27,9 @@ def win(qapp, clean_settings):
     w.resize(1200, 800)
     w.show()
     w.new_document()
+    derived.plugin_on(PLUGIN)
     yield w
+    derived.plugin_off(PLUGIN)
     w.document.dirty = False
     w.close()
 
@@ -46,8 +51,8 @@ def _drawing(win):
     for y in (0, 2, 5):
         ctx.run_command("LINE", f"0,{y}", f"10,{y}", "")
     owner, line, plain = _lines(win)
-    ctx.mark_owner([owner], "W1")
-    ctx.mark_derived([line], "W1")
+    ctx.mark_owner([owner], "W1", plugin_id=PLUGIN)
+    ctx.mark_derived([line], "W1", plugin_id=PLUGIN)
     return owner, line, plain
 
 
@@ -117,7 +122,7 @@ def test_display_only_geometry_is_never_picked(win):
     ctx.run_command("LINE", "0,0", "10,0", "")
     ctx.run_command("LINE", "0,5", "10,5", "")
     preview, plain = _lines(win)
-    ctx.mark_derived([preview])           # no key: display only
+    ctx.mark_derived([preview], plugin_id=PLUGIN)   # no key: display only
     t = win.tools
     t.on_click(-1.0, -1.0)
     t.on_click(11.0, 6.0)                 # a window over both lines
@@ -163,8 +168,8 @@ def test_marking_is_one_undo_step_and_undo_is_exact(win):
     ctx = _ctx(win)
     ctx.run_command("LINE", "0,0", "10,0", "")
     (line,) = _lines(win)
-    ctx.mark_derived([line], "W1")
-    ctx.mark_derived([line], "W2")
+    ctx.mark_derived([line], "W1", plugin_id=PLUGIN)
+    ctx.mark_derived([line], "W2", plugin_id=PLUGIN)
     assert derived.mark_of(line) == (derived.DERIVED, "W2")
     win._on_command_submitted("U")
     assert derived.mark_of(line) == (derived.DERIVED, "W1")
@@ -208,3 +213,55 @@ def test_the_assistant_cannot_modify_derived_geometry_alone(win):
     assert _present(win, line) == [True]
     ai.erase_entities(win, [owner.dxf.handle, line.dxf.handle])
     assert _present(win, owner, line) == [False, False]
+
+
+def test_with_its_plugin_off_derived_geometry_is_ordinary(win):
+    """#151 review: a plugin turned off, uninstalled, or missing in the
+    IngeCAD that opens a colleague's drawing leaves no locked lines."""
+    owner, line, plain = _drawing(win)
+    ctx = _ctx(win)
+    ctx.run_command("LINE", "0,8", "10,8", "")
+    preview = _lines(win)[-1]
+    ctx.mark_derived([preview], plugin_id=PLUGIN)
+    assert derived.user_editable([line, preview]) == ([], [line, preview])
+    derived.plugin_off(PLUGIN)
+    try:
+        assert derived.user_editable([line, preview]) == ([line, preview], [])
+        assert not derived.is_derived(line) and not derived.is_display_only(preview)
+        # the mark itself stays in the drawing, for when the plugin is back
+        assert derived.mark_of(line) == (derived.DERIVED, "W1")
+    finally:
+        derived.plugin_on(PLUGIN)
+    assert derived.user_editable([line]) == ([], [line])
+
+
+def test_a_mark_without_a_plugin_binds_nothing(win):
+    ctx = _ctx(win)
+    ctx.run_command("LINE", "0,0", "10,0", "")
+    (line,) = _lines(win)
+    derived._ensure_appid(line.doc)
+    line.set_xdata(derived.APPID, [(1000, derived.DERIVED)])
+    assert derived.user_editable([line]) == ([line], [])
+
+
+def test_a_derived_line_whose_owner_is_gone_is_free(win):
+    owner, line, plain = _drawing(win)
+    assert derived.user_editable([line]) == ([], [line])
+    win.tools.selection = {owner.dxf.handle}
+    win._on_command_submitted("ERASE")
+    assert derived.user_editable([line]) == ([line], [])
+
+
+def test_the_plugin_manager_turns_the_marks_on_and_off(win):
+    from pathlib import Path
+
+    from core.plugins import LoadedPlugin, PluginManager, PluginSpec
+
+    manager = PluginManager(host=win)
+    spec = PluginSpec(id="walls2", name="Walls", api_version=API_VERSION)
+    manager.loaded["walls2"] = LoadedPlugin(id="walls2", location=Path("."),
+                                            bundled=False, spec=spec)
+    assert manager.activate("walls2")
+    assert derived._ACTIVE["walls2"] == 1
+    manager.deactivate("walls2")
+    assert "walls2" not in derived._ACTIVE

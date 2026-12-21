@@ -141,9 +141,27 @@ def call(host, name: str, args: Optional[dict] = None,
     except TypeError as exc:                 # arguments the schema refuses
         return {"error": f"bad arguments for {name}: {exc}",
                 "revision": document.revision}
+    except Exception as exc:  # noqa: BLE001 -- a bug, in a plugin's tool or ours
+        # raising here would leave the assistant's turn (or the MCP client)
+        # waiting for an answer that never comes
+        import logging
+
+        logging.getLogger(__name__).exception("assistant tool %s failed", name)
+        return {"error": f"{name} failed: {type(exc).__name__}: {exc}",
+                "revision": document.revision}
     if isinstance(result, Image):
         return result
+    if result is not None and not isinstance(result, dict):
+        return {"error": f"{name} returned {type(result).__name__}, not an object",
+                "revision": host.document.revision}
     result = dict(result or {})
+    try:
+        import json
+
+        json.dumps(result)
+    except (TypeError, ValueError) as exc:
+        return {"error": f"{name} returned what JSON cannot carry: {exc}",
+                "revision": host.document.revision}
     result["revision"] = host.document.revision
     return result
 
