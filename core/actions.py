@@ -1026,8 +1026,7 @@ class EraseCommand(Command):
 
         msp = self.space(document)
         self._groups = groups.drop_members(document, self.entities)
-        for e in self.entities:
-            msp.unlink_entity(e)
+        unlink_many(msp, self.entities)
         document.dirty = True
 
     def undo(self, document) -> None:
@@ -2239,6 +2238,37 @@ def _drop_dim_block(document, name) -> None:
             pass
 
 
+def unlink_many(space, entities, *, destroy: bool = False) -> None:
+    """Take ``entities`` out of ``space`` as ezdxf's ``unlink_entity`` (and
+    ``delete_entity`` with ``destroy``) does one by one, in one pass over the
+    space. ezdxf removes each with ``list.remove``, a scan of the whole
+    space: undoing a paste of 8000 objects on a 10 000-object plan spent
+    0.7 s of its 1.3 s freeze there (release bench, Plaza Yanque).
+
+    An entity not in the space raises ``ValueError``, as ``list.remove``
+    does."""
+    alive = list({id(e): e for e in entities if e.is_alive}.values())
+    if len(alive) < 16:
+        for e in alive:
+            if destroy:
+                space.delete_entity(e)
+            else:
+                space.unlink_entity(e)
+        return
+    gone = {id(e) for e in alive}
+    kept = [e for e in space.entity_space.entities if id(e) not in gone]
+    if len(space.entity_space.entities) - len(kept) != len(gone):
+        raise ValueError("unlink_many: an entity is not in this space")
+    space.entity_space.entities[:] = kept
+    for e in alive:
+        try:
+            e.set_owner(None)
+        except AttributeError:
+            pass  # unsupported entities as DXFTagStorage
+        if destroy:
+            e.destroy()
+
+
 def delete_with_dim_blocks(document, space, entities) -> None:
     """Delete ``entities`` from ``space``; their DIMENSIONs take their *D
     blocks along unless something else still draws them. An undo that
@@ -2251,7 +2281,7 @@ def delete_with_dim_blocks(document, space, entities) -> None:
             name = entity.dxf.get("geometry", None)
             if name:
                 blocks.add(name)
-        space.delete_entity(entity)
+    unlink_many(space, entities, destroy=True)
     drop_unreferenced_dim_blocks(document.doc, blocks)
 
 
@@ -2956,8 +2986,7 @@ class PasteCommand(Command):
     def undo(self, document) -> None:
         msp = self.space(document)
         self.removed_handles = [c.dxf.handle for c in self.copies]
-        for clone in self.copies:
-            msp.delete_entity(clone)
+        unlink_many(msp, self.copies, destroy=True)
         self.copies = []
         document.dirty = True
 
