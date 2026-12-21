@@ -1560,11 +1560,45 @@ class ToolController(QObject):
         # what its block references draw: a wall inside a block bounds a
         # room as well as a loose line ("No closed boundary found" inside
         # a block, a review video).
-        entities = []
-        for e in document.current_space():
-            entities.extend(xrefs.plain_entities(e, document))
-        return region_at_point(entities, point,
-                               window=self._visible_space_rect())
+        view = self._visible_space_rect()
+
+        def traced(window):
+            source = document.current_space()
+            if window is not None:
+                # only what touches the window can bound: the index says
+                # which objects do before a block reference is exploded
+                try:
+                    shown = set(self.index.crossing(window))
+                    source = [e for e in source if e.dxf.handle in shown]
+                except Exception:  # noqa: BLE001 -- the whole space
+                    source = document.current_space()
+            entities = []
+            for e in source:
+                entities.extend(xrefs.plain_entities(e, document))
+            return region_at_point(entities, point, window=window)
+
+        if view is None:
+            return traced(None)
+        # Close in first: a region closed inside a small window around the
+        # point is the one the whole view gives -- whatever could cut it or
+        # sit in it touches that window, and objects are taken whole -- so
+        # it is traced from a few objects instead of all those in view
+        # (every block of a 10 000-object plan exploded: 5 s per pick).
+        # A region reaching the window's edge widens it, up to the view.
+        vx0, vy0, vx1, vy1 = view
+        px, py = point
+        half = max(vx1 - vx0, vy1 - vy0) / 32.0
+        while half > 0:
+            window = (max(vx0, px - half), max(vy0, py - half),
+                      min(vx1, px + half), min(vy1, py + half))
+            if window == view or (window[0] <= vx0 and window[1] <= vy0
+                                  and window[2] >= vx1 and window[3] >= vy1):
+                break
+            region = traced(window)
+            if region is not None and _strictly_inside(region[0], window):
+                return region
+            half *= 4.0
+        return traced(view)
 
     def _visible_space_rect(self):
         """The canvas in coordinates of the current space, or None headless."""
@@ -4491,3 +4525,13 @@ class ToolController(QObject):
         if traced:
             segs = np.vstack([segs.reshape(-1, 4), np.asarray(traced, float)])
         return segs, circles, boxes
+
+
+def _strictly_inside(polygon, window) -> bool:
+    """Every vertex of ``polygon`` clear of ``window``'s edges (a margin of
+    a thousandth of its size): a region that touches an edge may go on
+    beyond it."""
+    x0, y0, x1, y1 = window
+    margin = max(x1 - x0, y1 - y0) * 1e-3
+    return all(x0 + margin < x < x1 - margin and y0 + margin < y < y1 - margin
+               for x, y in polygon)

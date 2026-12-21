@@ -166,3 +166,47 @@ def test_three_thousand_random_segments_answer_fast():
     t0 = time.perf_counter()
     trace_region(list(msp), (500, 500))
     assert time.perf_counter() - t0 < 2.0
+
+
+def test_a_pick_explodes_only_the_blocks_near_the_point(qapp, monkeypatch):
+    """Plaza Yanque (10 000 objects): a pick with the plan in view exploded
+    every block reference in it, for 5 s. A region closed in a small window
+    around the point is the one the whole view gives, so the search starts
+    there; a block reference far away is never exploded, and the region and
+    its islands are the same."""
+    from core import actions, xrefs
+    from views.main_window import MainWindow
+
+    win = MainWindow()
+    try:
+        win.new_document()
+        t = win.tools
+        doc = win.document.doc
+        block = doc.blocks.new("FAR")
+        for i in range(20):
+            block.add_line((0, i), (30, i))
+        t._execute(actions.insert_block("FAR", (900, 900)))
+        for a, b in (((0, 0), (100, 0)), ((100, 0), (100, 60)),
+                     ((100, 60), (0, 60)), ((0, 60), (0, 0)),
+                     ((20, 20), (40, 20)), ((40, 20), (40, 40)),
+                     ((40, 40), (20, 40)), ((20, 40), (20, 20))):
+            t._execute(actions.add_line(a, b))
+        view = win.viewport.view
+        view.width, view.height = 800, 800
+        view.cx, view.cy, view.scale = 500.0, 500.0, 0.75   # all of it in view
+        exploded = []
+        plain = xrefs.plain_entities
+
+        def spy(entity, document):
+            if entity.dxftype() == "INSERT":
+                exploded.append(entity.dxf.name)
+            return plain(entity, document)
+
+        monkeypatch.setattr(xrefs, "plain_entities", spy)
+        outer, islands = t.hatch_region_at((10, 10))
+        assert _area(outer) == pytest.approx(6000.0)
+        assert [round(_area(i)) for i in islands] == [400]
+        assert exploded == []
+    finally:
+        win.document.dirty = False
+        win.close()

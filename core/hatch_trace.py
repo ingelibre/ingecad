@@ -88,24 +88,66 @@ def segments_of(entities, window=None) -> np.ndarray:
     viewport" does: an ENTITY is in when any part of it shows, and then it
     is in whole -- a wall that runs off the screen still closes the room.
     """
-    rows = []
+    return _segments_in(_flattened(entities), window)
+
+
+def _outside(entity, window) -> bool:
+    """True when a LINE or a straight LWPOLYLINE lies wholly outside
+    ``window``, read from its own points: flattening one costs a path and
+    an extents, and a block exploded near the pick brings tens of
+    thousands of them. Anything else answers False (flatten and see)."""
+    t = entity.dxftype()
+    if t == "LINE":
+        s, e = entity.dxf.start, entity.dxf.end
+        xs, ys = (s.x, e.x), (s.y, e.y)
+    elif t == "LWPOLYLINE":
+        try:
+            points = entity.get_points("xyb")
+        except Exception:  # noqa: BLE001
+            return False
+        if not points or any(p[2] for p in points):
+            return False
+        xs = [p[0] for p in points]
+        ys = [p[1] for p in points]
+        if entity.dxf.hasattr("extrusion") and \
+                abs(entity.dxf.extrusion.z - 1.0) > 1e-12:
+            return False                       # OCS: not world coordinates
+    else:
+        return False
+    x0, y0, x1, y1 = window
+    return max(xs) < x0 or min(xs) > x1 or max(ys) < y0 or min(ys) > y1
+
+
+def _flattened(entities, window=None) -> list:
+    """(chords as an (n, 4) array, (xmin, ymin, xmax, ymax)) of each curve:
+    flattened once, however many windows are tried on them. With
+    ``window``, what is plainly outside it is left out unflattened."""
+    out = []
     for e in entities:
         if not e.is_alive or e.dxftype() not in CURVE_TYPES:
             continue
-        chains = _flatten(e)
-        if window is not None and chains:
-            xs = [p[0] for chain in chains for p in chain]
-            ys = [p[1] for chain in chains for p in chain]
-            x0, y0, x1, y1 = window
-            if max(xs) < x0 or min(xs) > x1 or max(ys) < y0 or min(ys) > y1:
-                continue
-        for chain in chains:
-            for a, b in zip(chain, chain[1:]):
-                if a != b:
-                    rows.append((a[0], a[1], b[0], b[1]))
-    if not rows:
+        if window is not None and _outside(e, window):
+            continue
+        rows = [(a[0], a[1], b[0], b[1]) for chain in _flatten(e)
+                for a, b in zip(chain, chain[1:]) if a != b]
+        if not rows:
+            continue
+        segs = np.asarray(rows, dtype=float)
+        xs = segs[:, (0, 2)]
+        ys = segs[:, (1, 3)]
+        out.append((segs, (xs.min(), ys.min(), xs.max(), ys.max())))
+    return out
+
+
+def _segments_in(flat: list, window=None) -> np.ndarray:
+    """The chords of the curves any part of which is inside ``window``."""
+    if window is not None:
+        x0, y0, x1, y1 = window
+        flat = [f for f in flat if not (f[1][2] < x0 or f[1][0] > x1
+                                        or f[1][3] < y0 or f[1][1] > y1)]
+    if not flat:
         return np.zeros((0, 4), dtype=float)
-    return np.asarray(rows, dtype=float)
+    return np.concatenate([f[0] for f in flat])
 
 
 # -- the planar arrangement ------------------------------------------------------
@@ -373,7 +415,8 @@ def trace_region(entities, point: Point, window=None):
     ``window`` limits the boundary set, like AutoCAD's current viewport.
     """
     entities = [e for e in entities if e.is_alive]
-    segs = segments_of(entities, window)
+    flat = _flattened(entities, window)
+    segs = _segments_in(flat, window)
     # A whole sheet in view can be a hundred thousand chords; the region
     # around the point rarely needs more than what a closer look shows,
     # so the set shrinks around the point until it is tractable.
@@ -384,7 +427,7 @@ def trace_region(entities, point: Point, window=None):
         if w <= 0 or h <= 0:
             break
         window = (px - w, py - h, px + w, py + h)
-        segs = segments_of(entities, window)
+        segs = _segments_in(flat, window)
     if len(segs) < 3:
         return None
     tol = _tolerance(segs)
