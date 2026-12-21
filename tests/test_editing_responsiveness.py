@@ -134,6 +134,37 @@ def test_a_big_overlay_still_gets_merged(win):
     assert tools._merge_timer.isActive()
 
 
+def test_a_small_undo_schedules_no_background_rebuild(win):
+    """The same rule for U: undoing one circle scheduled a full regen, 3 s
+    on Plaza Yanque, which landed as the user drew the next thing (the
+    drawing bench caught it as a HATCH freezing 3 s after an undo)."""
+    tools = win.tools
+    win._on_command_submitted("CIRCLE")
+    tools.on_click(0.0, 0.0)
+    tools.on_click(5.0, 0.0)
+    tools._merge_timer.stop()
+    tools._regen_timer.stop()
+    win._cmd_undo()
+    assert not win.document.modelspace().query("CIRCLE")
+    assert not tools._merge_timer.isActive(), \
+        "one undo queued a full re-tessellation of the drawing"
+    assert not tools._regen_timer.isActive()
+
+
+def test_a_big_overlay_still_gets_merged_after_an_undo(win):
+    from views.tool_controller import MERGE_THRESHOLD
+
+    tools = win.tools
+    msp = win.document.modelspace()
+    lines = [msp.add_line((i, 0), (i, 1)) for i in range(MERGE_THRESHOLD + 20)]
+    tools._invalidate_geometry()
+    tools._execute(actions.move_entities(lines[:1], 1.0, 1.0))
+    tools._merge_timer.stop()
+    tools._pending_render = list(lines)
+    win._cmd_undo()
+    assert tools._merge_timer.isActive()
+
+
 # -- 4. the dimension magnet stops walking the drawing per mouse move -----------
 def test_the_dimension_magnet_reuses_its_candidates_within_a_drag(win):
     """It ran ``query("DIMENSION")`` over the whole modelspace on every

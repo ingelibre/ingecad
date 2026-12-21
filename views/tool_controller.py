@@ -1561,6 +1561,7 @@ class ToolController(QObject):
         # room as well as a loose line ("No closed boundary found" inside
         # a block, a review video).
         view = self._visible_space_rect()
+        sizes: dict = {}                  # block pieces' sizes, for this pick
 
         def traced(window):
             source = document.current_space()
@@ -1574,7 +1575,8 @@ class ToolController(QObject):
                     source = document.current_space()
             entities = []
             for e in source:
-                entities.extend(xrefs.plain_entities(e, document))
+                entities.extend(xrefs.plain_entities(e, document) if window is None
+                                else xrefs.plain_entities_near(e, document, window, sizes))
             return region_at_point(entities, point, window=window)
 
         if view is None:
@@ -2276,7 +2278,13 @@ class ToolController(QObject):
                 self.snap_engine.remove_handles(hide)
                 self.snap_engine.add_entities(alive)
             self._refresh_overlay()
-            self._merge_timer.start()
+            # the result is on screen (hide + overlay): fold it into the base
+            # scene only when the overlay got heavy, as after an edit. Every
+            # U used to schedule a full regen -- 3 s on a 10 000-object plan,
+            # GIL-bound, landing just as the user drew the next thing
+            if (len(self._draw_commands()) + len(self._pending_render)
+                    > MERGE_THRESHOLD):
+                self._merge_timer.start()
         else:
             self._invalidate_geometry()
             self._refresh_overlay()

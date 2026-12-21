@@ -210,3 +210,39 @@ def test_a_pick_explodes_only_the_blocks_near_the_point(qapp, monkeypatch):
     finally:
         win.document.dirty = False
         win.close()
+
+
+def test_a_block_explodes_by_window_to_what_the_whole_block_gives():
+    """Only the pieces of a block that may reach the window are exploded
+    (Plaza Yanque: 58 000 pieces of a few big blocks per pick); the region
+    traced from them is the one the whole block gives -- rotated, scaled,
+    with a circle and a nested block."""
+    import ezdxf
+
+    from core import xrefs
+
+    doc = ezdxf.new()
+    inner = doc.blocks.new("INNER")
+    inner.add_circle((5, 5), 2)
+    room = doc.blocks.new("ROOM")
+    for a, b in (((0, 0), (40, 0)), ((40, 0), (40, 30)),
+                 ((40, 30), (0, 30)), ((0, 30), (0, 0))):
+        room.add_line(a, b)
+    room.add_lwpolyline([(0, 0), (40, 0)])
+    room.add_blockref("INNER", (10, 10))
+    for i in range(50):                       # far away in the block
+        room.add_line((500 + i, 0), (500 + i, 30))
+    msp = doc.modelspace()
+    ref = msp.add_blockref("ROOM", (100, 200),
+                           dxfattribs={"rotation": 30, "xscale": 2, "yscale": 2, "zscale": 2})
+    point = ref.matrix44().transform((20, 15, 0))
+    window = (point.x - 120, point.y - 120, point.x + 120, point.y + 120)
+    whole = list(xrefs.plain_entities(ref, None))
+    near = list(xrefs.plain_entities_near(ref, None, window, {}))
+    assert len(near) < len(whole) - 40
+    a = region_at_point(whole, (point.x, point.y), window=window)
+    b = region_at_point(near, (point.x, point.y), window=window)
+    assert _area(a[0]) == pytest.approx(_area(b[0])) == pytest.approx(40 * 30 * 4)
+    assert sorted(round(_area(i), 6) for i in a[1]) == \
+        sorted(round(_area(i), 6) for i in b[1])
+    assert len(b[1]) == 1                     # the nested circle, an island
