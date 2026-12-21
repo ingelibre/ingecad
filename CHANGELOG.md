@@ -55,7 +55,9 @@ their viewports, and fixes to printing, ORTHO, object snap and undo.
   thousands of objects takes them out in one pass instead of one by one,
   and a plan with clipped block references no longer leaves the drawing's
   clipping work for Python's garbage collector, which froze the window
-  about 1.5 s after every undo on a cadastral plan.
+  about 1.5 s after every undo on a cadastral plan. A sheet whose
+  viewport has a polygonal boundary draws a third faster: text far from
+  the boundary is no longer clipped letter by letter against it.
 - **Plugins, level 3 of the contract** (#151): geometry a plugin draws from
   its own data can be marked so it is only edited together with its source
   (and only while that plugin is on), plugins can give the assistant tools

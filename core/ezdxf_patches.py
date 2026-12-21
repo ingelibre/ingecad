@@ -55,6 +55,7 @@ def apply() -> None:
     _patch_linetype_dots()
     _patch_caret_decode()
     _patch_clipping_node_cycles()
+    _patch_concave_clip_away_from_the_edge()
 
 
 def dms_text(degrees: float, dimadec: int, dimdsep: str = ".",
@@ -131,6 +132,68 @@ def _patch_clipping_node_cycles() -> None:
 
     clip_arbitrary_polygons._ingecad_patch = True
     clipping.clip_arbitrary_polygons = clip_arbitrary_polygons
+
+
+def _patch_concave_clip_away_from_the_edge() -> None:
+    """A polygon the clipping edge does not come near is kept or dropped
+    whole, without the Greiner-Hormann pass.
+
+    A sheet whose viewport has a polygonal clip boundary clips every glyph
+    of the model's text against it: a cadastral plan with 2200 MTEXT took
+    7.5 s to draw its sheet, 6.7 s of it clipping, though nearly every
+    glyph lies well inside. When no edge of the clipping polygon reaches
+    the polygon's box, the box is all inside or all outside, and one vertex
+    says which -- what the full pass returns for it too: the vertices
+    unchanged, or nothing. Only the plain concave clipper (the inverted
+    one carries a bridge edge) takes the shortcut.
+    """
+    import numpy as np
+    from ezdxf.math import clipping
+
+    cls = clipping.ConcaveClippingPolygon2d
+    original = cls.clip_polygon
+    if getattr(original, "_ingecad_patch", False):
+        return
+
+    def _edges(self):
+        edges = self.__dict__.get("_ingecad_edges")
+        if edges is None:
+            pts = np.array([(v.x, v.y) for v in self._clipping_polygon], float)
+            nxt = np.roll(pts, -1, axis=0)
+            edges = (np.minimum(pts[:, 0], nxt[:, 0]),
+                     np.maximum(pts[:, 0], nxt[:, 0]),
+                     np.minimum(pts[:, 1], nxt[:, 1]),
+                     np.maximum(pts[:, 1], nxt[:, 1]))
+            self._ingecad_edges = edges
+        return edges
+
+    def clip_polygon(self, polygon):
+        if type(self) is not cls:
+            return original(self, polygon)
+        given = list(polygon)
+        vertices = list(given)
+        abs_tol = self.abs_tol
+        if len(vertices) > 1:
+            if vertices[0].isclose(vertices[-1], abs_tol=abs_tol):
+                vertices.pop()
+        if len(vertices) < 3:
+            return tuple()
+        box = clipping.BoundingBox2d(vertices)
+        if not self._bbox.has_intersection(box):
+            return tuple()
+        x0, x1, y0, y1 = _edges(self)
+        margin = abs_tol * 10.0
+        near = ((x1 >= box.extmin.x - margin) & (x0 <= box.extmax.x + margin)
+                & (y1 >= box.extmin.y - margin) & (y0 <= box.extmax.y + margin))
+        if near.any():
+            return original(self, given)
+        inside = clipping.is_point_in_polygon_2d(
+            vertices[0], self._clipping_polygon, abs_tol=abs_tol) >= 0
+        return (vertices,) if inside else tuple()
+
+    clip_polygon._ingecad_patch = True
+    clip_polygon._ingecad_original = original
+    cls.clip_polygon = clip_polygon
 
 
 def _patch_dms_angular_text() -> None:
