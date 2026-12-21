@@ -62,7 +62,9 @@ their viewports, and fixes to printing, ORTHO, object snap and undo.
 - **Plugins, level 3 of the contract** (#151): geometry a plugin draws from
   its own data can be marked so it is only edited together with its source
   (and only while that plugin is on), plugins can give the assistant tools
-  of their own, and put controls beside the current layer. Tab and
+  of their own, put controls beside the current layer, and set up and take
+  down what they patch themselves (`on_activate`, `on_deactivate`), so
+  turning a plugin off and on again needs no restart. Tab and
   Shift+Tab can move between a plugin tool's own fields (#155).
 - **Terrain: France** -- IGN's coordinate systems and imagery (#138).
 - **Object snaps stay quick on a road plan**, and Intersection always

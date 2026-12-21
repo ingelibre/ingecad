@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -211,6 +212,14 @@ class PluginSpec:
     on_copy: Optional[Callable] = None
     ai_tools: tuple = ()
     bar_controls: tuple = ()
+    #: ``on_activate(ctx)`` / ``on_deactivate(ctx)`` (level 3): what the
+    #: plugin sets up for the whole program by itself (a patched class, a
+    #: timer, a file watcher) and takes down again, so turning it off
+    #: leaves nothing behind and turning it back on needs no restart. Run
+    #: once per program, not per window: when the first window turns the
+    #: plugin on, and when the last one turns it off.
+    on_activate: Optional[Callable] = None
+    on_deactivate: Optional[Callable] = None
 
 
 @dataclass
@@ -412,6 +421,12 @@ class _Activation:
     ai_tools: bool = False
     bar_controls: bool = False
     derived: bool = False
+    hooked: bool = False          # counted in _HOOKED (on_activate ran or was due)
+
+
+#: Windows that have each plugin on, per program: on_activate runs at the
+#: first, on_deactivate at the last.
+_HOOKED: "Counter[str]" = Counter()
 
 
 # -- where plugins live --------------------------------------------------------
@@ -677,6 +692,27 @@ class PluginManager:
         echo = getattr(host, "echo", None) or (lambda text: None)
         return PluginContext(host=host, echo=echo)
 
+    def _hook_up(self, spec, ctx, record) -> None:
+        """Count this window in; the program's first one runs on_activate."""
+        if _HOOKED[spec.id] == 0 and spec.on_activate is not None:
+            spec.on_activate(ctx)
+        _HOOKED[spec.id] += 1
+        record.hooked = True
+
+    def _hook_down(self, spec, ctx, record) -> None:
+        """Count this window out; the program's last one runs on_deactivate.
+        Its failure is told, and the rest of the deactivation goes on."""
+        if not record.hooked:
+            return
+        record.hooked = False
+        _HOOKED[spec.id] -= 1
+        if _HOOKED[spec.id] > 0 or spec.on_deactivate is None:
+            return
+        try:
+            spec.on_deactivate(ctx)
+        except Exception as exc:          # noqa: BLE001 - a plugin's fault
+            ctx.echo(f"{spec.name}: on_deactivate: {type(exc).__name__}: {exc}")
+
     def activate(self, plugin_id: str) -> bool:
         """Register everything the spec declares; False if unavailable."""
         if plugin_id in self._active:
@@ -739,6 +775,8 @@ class PluginManager:
                     and self.toolbar_enabled(spec.id):
                 host.add_toolbar(spec)
                 record.toolbar = True
+            # last: what it sets up may use what was just registered
+            self._hook_up(spec, ctx, record)
             host.menus_changed()
         except Exception as exc:
             self.deactivate(plugin_id)
@@ -753,6 +791,11 @@ class PluginManager:
         if record is None or self.host is None:
             return
         host = self.host
+        loaded = self.loaded.get(plugin_id)
+        if loaded is not None and loaded.spec is not None:
+            # first: it takes down what it set up while its commands,
+            # tools and reactors are still there
+            self._hook_down(loaded.spec, self.context(), record)
         for name in record.commands:
             host.unregister_command(name)
         for alias in record.aliases:

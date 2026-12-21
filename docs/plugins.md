@@ -430,6 +430,35 @@ PLUGIN = PluginSpec(id="arquitectura", name="...", api_version=3, bar_controls=(
   `"status"`, or a repeated `id` keeps the plugin from activating, with
   nothing left behind.
 
+### Setting up and taking down (`on_activate`, `on_deactivate`, level 3)
+
+Everything a spec declares is registered when the plugin is turned on and
+removed when it is turned off. What a plugin sets up by itself -- a class
+it patches, a timer, a file watcher -- it takes down in `on_deactivate(ctx)`
+and puts back in `on_activate(ctx)`: a module is imported once per
+program, so set up at import time it would not come back when the plugin
+is turned on again without a restart.
+
+```python
+def _on(ctx):
+    MoveTool.on_point = _my_on_point
+
+def _off(ctx):
+    MoveTool.on_point = _original_on_point
+
+PLUGIN = PluginSpec(id="walls", ..., api_version=3,
+                    on_activate=_on, on_deactivate=_off)
+```
+
+They run once per program, not per window: `on_activate` when the first
+window turns the plugin on (after its commands, tools and reactors are
+registered), `on_deactivate` when the last one turns it off (before they
+are removed). A failing `on_activate` leaves the plugin off; a failing
+`on_deactivate` is reported on the command line and the rest is removed
+all the same. Patching the core is still the last resort: `reactors`,
+`on_before`, `input_filters`, `on_paste` and `on_copy` cover most needs
+without it.
+
 ### What the context answers (level 2)
 
 A plugin never reads the window's private attributes: they change from one
@@ -462,7 +491,7 @@ written for level 1 keeps working on every later IngeCAD.
 |---|---|---|
 | 1 | 0.5 | the fields above up to `on_document_open`; `ctx.document`, `execute`, `start_tool`, `echo` |
 | 2 | 0.8 | `api_version`, `on_regen_done`, `on_selection_changed`, `grip_handlers`, `input_filters`, `on_before`, `on_double_click`, `reactors`, `properties_sections` with `Row`, `toolbars` with `ToolbarSpec`, `on_paste`, `on_copy`, `ToolbarItem.key`, the tool's `overlay`, `preview_entities`, `on_key`, `extra_osnaps`, `extra_osnaps_always`, `last_segment_direction`, `on_selection_step` and `suppress_selection_highlight`, and the context's `toolbar`, `run_command`, `active_layout`, `selection`, `select`, `pick_tolerance`, `redraw`, `regen`, `transaction`, `mark`, `fold_since`, `undo_to` |
-| 3 | next | `ai_tools` with `AiTool`, `bar_controls` with `BarControl`, and the context's `mark_owner`, `mark_derived`, `unmark_derived` (`core/derived.py`) and `bar_control` |
+| 3 | next | `ai_tools` with `AiTool`, `bar_controls` with `BarControl`, `on_activate`, `on_deactivate`, and the context's `mark_owner`, `mark_derived`, `unmark_derived` (`core/derived.py`) and `bar_control` |
 
 ## The rules a plugin lives by
 
