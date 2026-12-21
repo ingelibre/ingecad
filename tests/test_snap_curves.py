@@ -167,6 +167,76 @@ def test_two_different_curves_still_intersect():
     assert (hit.x, hit.y) == pytest.approx((0.0, 5.0), abs=0.05)
 
 
+# -- apparent intersection ----------------------------------------------------
+
+def test_apparent_intersection_of_two_short_lines():
+    document = Document.new()
+    msp = document.modelspace()
+    msp.add_line((-10, 0), (-3, 0))
+    msp.add_line((0, 3), (0, 10))
+    engine = SnapEngine(document, space=msp)
+
+    hit = snap(engine, 0.1, 0.2, threshold=0.5, kinds={"APP"})
+    assert hit is not None and hit.kind == "APP"
+    assert (hit.x, hit.y) == pytest.approx((0, 0))
+    assert snap(engine, 0.1, 0.2, threshold=0.5, kinds={"INT"}) is None
+    assert snap(engine, 0.4, 0.4, threshold=0.5, kinds={"APP"}) is None
+
+
+@pytest.mark.parametrize("second_line", [
+    ((-8, 0.2), (-4, 0.2)),  # parallel
+    ((-8, 0), (-4, 0)),      # collinear
+    ((0, 0), (0, 0)),        # zero length
+])
+def test_apparent_intersection_requires_a_unique_crossing(second_line):
+    document = Document.new()
+    msp = document.modelspace()
+    msp.add_line((-10, 0), (-3, 0))
+    msp.add_line(*second_line)
+
+    assert snap(SnapEngine(document), 0, 0, kinds={"APP"}) is None
+
+
+def test_apparent_intersection_leaves_real_line_crossings_to_int():
+    document = Document.new()
+    msp = document.modelspace()
+    msp.add_line((-3, 0), (3, 0))
+    msp.add_line((0, -3), (0, 3))
+    engine = SnapEngine(document)
+
+    assert snap(engine, 0, 0, kinds={"APP"}) is None
+    assert snap(engine, 0, 0, kinds={"APP", "INT"}).kind == "INT"
+
+
+@pytest.mark.parametrize("curve, line_end", [("circle", -5), ("arc", 5)])
+def test_apparent_intersection_of_a_line_and_a_round_curve(curve, line_end):
+    document = Document.new()
+    msp = document.modelspace()
+    msp.add_line((-10, 0), (line_end, 0))
+    if curve == "circle":
+        msp.add_circle((0, 0), 3)
+    else:
+        # The right-hand crossing is on the drawn arc; the left one is not.
+        msp.add_arc((0, 0), 3, start_angle=270, end_angle=90)
+    engine = SnapEngine(document)
+
+    hit = snap(engine, -3.1, 0.1, threshold=0.25, kinds={"APP"})
+    assert hit is not None and hit.kind == "APP"
+    assert (hit.x, hit.y) == pytest.approx((-3, 0))
+    assert snap(engine, -3, 0, threshold=0.25, kinds={"INT"}) is None
+    real = curve == "arc"
+    assert (snap(engine, 3, 0, threshold=0.25, kinds={"INT"}) is not None) == real
+    assert (snap(engine, 3, 0, threshold=0.25, kinds={"APP"}) is None) == real
+
+
+def test_apparent_intersection_includes_uncommitted_segments():
+    document = Document.new()
+    document.modelspace().add_line((-10, 0), (-3, 0))
+
+    hit = snap(SnapEngine(document), 0, 0, kinds={"APP"}, drawn=[(0, 3, 0, 10)])
+    assert hit is not None and (hit.x, hit.y) == pytest.approx((0, 0))
+
+
 # -- QUA, new for every round shape --------------------------------------------
 
 def test_quadrants_of_a_circle_and_of_an_arc():
