@@ -65,6 +65,10 @@ def _parse_number(text: str):
 
 
 class LineTool(Tool):
+    #: Its segments are one undo step once LINE ends (classic CAD's U);
+    #: while it runs, its Undo option takes back one segment at a time.
+    one_undo_step = True
+
     def last_segment_direction(self):
         """Direction (deg) of the segment drawn last, None before one."""
         if len(self._points) >= 2:

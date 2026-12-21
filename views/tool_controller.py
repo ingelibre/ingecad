@@ -682,6 +682,7 @@ class ToolController(QObject):
             self.window.new_document()
         if self.tool is not None:
             self.tool.on_cancel()
+        self._close_undo_step()
         if not self.selection:
             self._crossing_rects = []
         ctx = ToolContext(
@@ -696,6 +697,9 @@ class ToolController(QObject):
             undo_last=self.window._cmd_undo,
         )
         self.tool = ALL_TOOL_CLASSES[name](ctx)
+        if getattr(self.tool, "one_undo_step", False):
+            history = self.window.history
+            self._undo_step = (history, history.depth, name)
         self.tool.start()
         if self.tool is not None and self.tool.wants_selection:
             if self.selection:
@@ -1683,7 +1687,24 @@ class ToolController(QObject):
         if answer != self.MACRO_PAUSE:
             self.window._on_command_submitted(answer)
 
+    #: (history, depth, name) while a command whose pieces make one undo
+    #: step (LINE) runs.
+    _undo_step = None
+
+    def _close_undo_step(self) -> None:
+        """The command that draws piece by piece ended: what it drew becomes
+        one undo step."""
+        step, self._undo_step = self._undo_step, None
+        if step is None:
+            return
+        from core.commands import DrawnTogether
+
+        history, depth, name = step
+        if history is self.window.history:
+            history.fold(depth, name, DrawnTogether)
+
     def _finish(self) -> None:
+        self._close_undo_step()
         self.tool = None
         self.macro = None
         forget = getattr(self.window.command_line, "forget_prompt", None)

@@ -98,6 +98,25 @@ class CompositeCommand(Command):
         self.removed_handles = removed
 
 
+class DrawnTogether(CompositeCommand):
+    """What one drawing command added piece by piece (LINE's segments), a
+    single undo step once the command ends, as in classic CAD: U after LINE
+    takes back every segment of it. Each member adds one entity, so the
+    display follows them as it follows one segment, without a full regen."""
+
+    def __init__(self, name: str, commands) -> None:
+        super().__init__(name, commands)
+        self.needs_regen = any(
+            getattr(c, "needs_regen", False)
+            or getattr(c, "dimassoc_followup", None) is not None
+            for c in self.commands)
+
+    @property
+    def entities(self) -> list:
+        return [c.entity for c in self.commands
+                if getattr(c, "entity", None) is not None]
+
+
 # -- plugins' follow-up reactors (PluginSpec.reactors) ------------------------
 #
 # The associative dimensions' reactor (core.dimassoc) made general: a
@@ -248,15 +267,16 @@ class History:
         if getattr(command, "_touched_blocks", False):
             document.blocks_revision = getattr(document, "blocks_revision", 0) + 1
 
-    def fold(self, since: int, name: str) -> int:
+    def fold(self, since: int, name: str, kind=None) -> int:
         """Fold everything recorded after undo-stack depth ``since`` into
         ONE step called ``name``: an APPLOAD script, a turn of the AI
-        assistant -- what it did goes away with a single U. Returns how
-        many entries there were."""
+        assistant -- what it did goes away with a single U. ``kind`` is the
+        composite's class (CompositeCommand). Returns how many entries
+        there were."""
         added = self._undo[since:]
         if len(added) > 1:
             del self._undo[since:]
-            composite = CompositeCommand(name, added)
+            composite = (kind or CompositeCommand)(name, added)
             composite._space = None          # already done; do() is not re-run here
             self.record(composite)
         return len(added)

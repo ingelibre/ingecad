@@ -48,6 +48,9 @@ their viewports, and fixes to printing, ORTHO, object snap and undo.
   10 000-object plan a pick went from 5.6 s to 0.45 s. An undo no longer
   queues a redraw of the whole plan, which froze the window for about 3 s
   just as the next thing was being drawn.
+- **U after LINE takes back the whole command**, every segment of it, as
+  in classic CAD; it took one segment per U. While LINE runs, its Undo
+  option still goes back one segment at a time.
 - **Undo freezes less on big plans.** Undoing a paste or a COPY of
   thousands of objects takes them out in one pass instead of one by one,
   and a plan with clipped block references no longer leaves the drawing's
