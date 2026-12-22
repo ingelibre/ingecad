@@ -24,6 +24,9 @@ their viewports, and fixes to printing, ORTHO, object snap and undo.
   repaired when they are opened; save them again to keep the repair.
 - **A sheet prints even when one of its objects cannot be drawn.** The
   object is skipped; before, it stopped the whole plot or PDF.
+- **Plotting from the Model tab in UTM coordinates comes out whole.** At
+  large scales (around 1:50) lines, circles and blocks were missing from
+  the page, and at 1:100 everything was slightly shifted.
 - **With ORTHO on, the second corner of a window can be picked again** in
   PLOT's Window and ZOOM Window, which refused every point, and MTEXT's
   box, REVCLOUD's rectangle and the plugins' grids are no longer flattened.

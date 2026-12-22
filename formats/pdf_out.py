@@ -322,6 +322,44 @@ def _use_physical_pens(scene, mm_per_unit: float = 1.0,
         item.setPen(pen)
 
 
+def _move_to_origin(scene, x: float, y: float) -> None:
+    """Shift every item so that world point (x, y) becomes (0, 0).
+
+    Qt's PDF engine writes each item's own coordinates plus one matrix, both
+    with few significant digits. In UTM the two are huge and cancel out, and
+    what is lost is the drawing: at 1:100 it landed a quarter of a
+    millimetre off, at 1:50 every line, circle and block fell off the page.
+    The geometry itself has to move: an item's position only goes into the
+    matrix.
+    """
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QTransform
+    from PySide6.QtWidgets import (
+        QGraphicsLineItem, QGraphicsPathItem, QGraphicsPixmapItem,
+        QGraphicsPolygonItem,
+    )
+
+    if not x and not y:
+        return
+    rect = scene.sceneRect()
+    for item in scene.items():
+        if isinstance(item, QGraphicsLineItem):
+            item.setLine(item.line().translated(-x, -y))
+        elif isinstance(item, QGraphicsPathItem):
+            item.setPath(item.path().translated(-x, -y))
+        elif isinstance(item, QGraphicsPolygonItem):
+            item.setPolygon(item.polygon().translated(-x, -y))
+        elif isinstance(item, QGraphicsPixmapItem):
+            item.setTransform(
+                item.transform() * QTransform.fromTranslate(-x, -y))
+        elif hasattr(item, "location"):     # ezdxf's _Point, our _PenDot
+            item.prepareGeometryChange()
+            item.location = item.location - QPointF(x, y)
+        else:
+            item.moveBy(-x, -y)
+    scene.setSceneRect(rect.translated(-x, -y))
+
+
 def plot(document, printer, layout_name: str | None = None,
          area: tuple[float, float, float, float] | None = None,
          mm_per_unit: float | None = None,
@@ -342,6 +380,7 @@ def plot(document, printer, layout_name: str | None = None,
         area = (r.left(), r.top(), r.right(), r.bottom())
     x0, y0, x1, y1 = area
     aw, ah = max(x1 - x0, 1e-9), max(y1 - y0, 1e-9)
+    _move_to_origin(scene, x0, y0)
 
     own_painter = painter is None
     if own_painter:
@@ -366,7 +405,7 @@ def plot(document, printer, layout_name: str | None = None,
         painter.translate(0.0, page.y() * 2 + page.height())
         painter.scale(1.0, -1.0)
         target = QRectF(tx, page.y() * 2 + page.height() - (ty + th), tw, th)
-        source = QRectF(x0, y0, aw, ah)
+        source = QRectF(0.0, 0.0, aw, ah)
         scene.render(painter, target, source)
     finally:
         painter.restore()
