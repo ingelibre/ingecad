@@ -92,5 +92,63 @@ def test_undoing_a_line_queues_no_full_redraw(win, qapp):
     assert not getattr(command, "needs_regen", False)
     regens = []
     win.regen_in_memory = lambda *a, **k: regens.append(1)
+    win.tools._regen_timer.stop()
+    win.tools._merge_timer.stop()
     _ctrl_z(win, qapp)
     assert regens == []
+    # nor one waiting to land on the next thing drawn (HATCH on a large
+    # plan froze 3 s)
+    assert not win.tools._regen_timer.isActive()
+    assert not win.tools._merge_timer.isActive()
+
+
+def _bright(win, qapp):
+    """Pixels of the drawing (white on the dark canvas) on screen."""
+    import numpy as np
+    from PySide6.QtGui import QImage
+
+    qapp.processEvents()
+    win.viewport.grabFramebuffer()
+    image = win.viewport.grabFramebuffer().convertToFormat(QImage.Format_RGB888)
+    raw = np.frombuffer(image.constBits(), np.uint8).reshape(
+        image.height(), image.bytesPerLine())[:, :image.width() * 3]
+    return int((raw.reshape(image.height(), -1, 3).min(axis=2) > 150).sum())
+
+
+def _by_line(win):
+    _draw(win, "0,0", "20,0", "20,15", "0,15", "")
+
+
+def _separate_lines(win):
+    for a, b in (("0,0", "20,0"), ("20,0", "20,15"), ("20,15", "0,15")):
+        _draw(win, a, b, "")
+
+
+def _by_transaction(win):
+    from core.plugins import PluginContext
+
+    with PluginContext(win, win.command_line.echo).transaction("Room"):
+        _separate_lines(win)
+
+
+def _by_assistant(win):
+    from core.ai.tools import Turn
+
+    with Turn(win):
+        _separate_lines(win)
+
+
+@pytest.mark.parametrize("draw", (_by_line, _by_transaction, _by_assistant))
+def test_what_a_folded_step_drew_stays_on_screen(win, qapp, draw):
+    """The segments of a finished LINE vanished from the screen with the
+    next thing drawn, and so did what a script or a plugin drew."""
+    win.regen_in_memory = lambda *a, **k: None      # the overlay alone
+    for text in ("ZOOM", "W", "-5,-5", "35,25"):
+        win._on_command_submitted(text)
+    draw(win)
+    assert len(win.history._undo) == 1
+    alone = _bright(win, qapp)
+    assert alone > 100
+    for text in ("CIRCLE", "28,8", "3"):
+        win._on_command_submitted(text)
+    assert _bright(win, qapp) > alone

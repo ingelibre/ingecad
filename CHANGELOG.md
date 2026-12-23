@@ -32,6 +32,9 @@ their viewports, and fixes to printing, ORTHO, object snap and undo.
   box, REVCLOUD's rectangle and the plugins' grids are no longer flattened.
 - **The Geometric Center snap is exact far from the origin**, as in
   drawings in UTM coordinates.
+- **What a script, a plugin or the assistant draws stays on screen.** It
+  disappeared when the next object was drawn, until a REGEN; the drawing
+  itself was right.
 - **Undoing MOVE, ROTATE or MIRROR works** on installations without
   ezdxf's compiled extension.
 - **Undoing MIRROR puts back the data that plugins store in the object.**

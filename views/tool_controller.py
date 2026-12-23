@@ -2074,9 +2074,7 @@ class ToolController(QObject):
                 # a regen renders it right. One this app just created carries
                 # the block render() produced, and the overlay draws it.
                 self._regen_timer.start()
-            elif stamp is not None or (
-                    len(self._draw_commands()) + len(self._pending_render)
-                    > MERGE_THRESHOLD):
+            elif stamp is not None or self._overlay_is_heavy():
                 # overlay/stamps got heavy: fold them into the base scene
                 # after a quiet pause. Below the threshold no regen is ever
                 # scheduled — a couple of pastes on a big file must not
@@ -2190,8 +2188,7 @@ class ToolController(QObject):
             # a worker, but a pure-Python one holds the GIL, so the UI froze
             # 2.5 s after the edit, right as the user grabbed the next grip.
             # That was the "a veces se queda pegado" Marco reported.
-            if (len(self._draw_commands()) + len(self._pending_render)
-                    > MERGE_THRESHOLD):
+            if self._overlay_is_heavy():
                 self._merge_timer.start()
 
     def _run_deferred_regen(self) -> None:
@@ -2308,9 +2305,12 @@ class ToolController(QObject):
             from PySide6.QtCore import QTimer
 
             QTimer.singleShot(0, self.window.regen_in_memory)
+        from core.commands import DrawnTogether
+
         patchable = self._KNOWN_MODIFY + (
             actions.AddEntityCommand, actions.PasteCommand,
-            actions.CopyEntitiesCommand, actions.SnapshotCommand)
+            actions.CopyEntitiesCommand, actions.SnapshotCommand,
+            DrawnTogether)
         if isinstance(command, patchable):
             # undo/redo of the everyday commands: patch the caches with the
             # restored state instead of a full modelspace rebuild (U is
@@ -2326,8 +2326,7 @@ class ToolController(QObject):
             # scene only when the overlay got heavy, as after an edit. Every
             # U used to schedule a full regen -- 3 s on a 10 000-object plan,
             # GIL-bound, landing just as the user drew the next thing
-            if (len(self._draw_commands()) + len(self._pending_render)
-                    > MERGE_THRESHOLD):
+            if self._overlay_is_heavy():
                 self._merge_timer.start()
         else:
             self._invalidate_geometry()
@@ -2411,8 +2410,30 @@ class ToolController(QObject):
         return True
 
     def _draw_commands(self):
-        return [c for c in self.window.history._undo
-                if isinstance(c, actions.AddEntityCommand)]
+        """Every one-entity drawing step on the undo stack, those folded
+        into one step (LINE's segments, a script, a plugin's transaction, a
+        turn of the assistant) included: left out, what they drew vanished
+        from the screen with the next thing drawn."""
+        found = []
+
+        def collect(commands):
+            for command in commands:
+                if isinstance(command, actions.AddEntityCommand):
+                    found.append(command)
+                elif getattr(command, "folded", False):
+                    collect(command.commands)
+
+        collect(self.window.history._undo)
+        return found
+
+    def _overlay_is_heavy(self) -> bool:
+        """The overlay holds more than MERGE_THRESHOLD objects the base
+        scene does not show yet."""
+        drawn = sum(
+            1 for c in self._draw_commands()
+            if c.entity is not None and c.entity.is_alive
+            and c.entity.dxf.handle not in self._base_handles)
+        return drawn + len(self._pending_render) > MERGE_THRESHOLD
 
     @staticmethod
     def _command_entities(command) -> list:

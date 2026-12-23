@@ -68,6 +68,8 @@ class CompositeCommand(Command):
     the incremental display paths."""
 
     needs_regen = True
+    #: made by History.fold out of steps already drawn one by one
+    folded = False
 
     def __init__(self, name: str, commands) -> None:
         self.name = name
@@ -278,6 +280,7 @@ class History:
             del self._undo[since:]
             composite = (kind or CompositeCommand)(name, added)
             composite._space = None          # already done; do() is not re-run here
+            composite.folded = True          # the display still shows its members
             self.record(composite)
         return len(added)
 
