@@ -32,6 +32,10 @@ their viewports, and fixes to printing, ORTHO, object snap and undo.
   box, REVCLOUD's rectangle and the plugins' grids are no longer flattened.
 - **The Geometric Center snap is exact far from the origin**, as in
   drawings in UTM coordinates.
+- **A frozen layer hides the whole of the blocks inserted on it** (#182),
+  their attributes and the pieces on other layers included. On a sheet, a
+  layer frozen or recoloured in one viewport now is so inside the blocks
+  that viewport shows, on screen and in the PDF.
 - **Symbols such as Ω and ≤ in single-line text, attributes and dimension
   texts read back from a DWG** as the symbol, not as `\U+03A9`.
 - **What a script, a plugin or the assistant draws stays on screen.** It
