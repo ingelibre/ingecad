@@ -32,6 +32,8 @@ their viewports, and fixes to printing, ORTHO, object snap and undo.
   box, REVCLOUD's rectangle and the plugins' grids are no longer flattened.
 - **The Geometric Center snap is exact far from the origin**, as in
   drawings in UTM coordinates.
+- **Symbols such as Ω and ≤ in single-line text, attributes and dimension
+  texts read back from a DWG** as the symbol, not as `\U+03A9`.
 - **What a script, a plugin or the assistant draws stays on screen.** It
   disappeared when the next object was drawn, until a REGEN; the drawing
   itself was right.

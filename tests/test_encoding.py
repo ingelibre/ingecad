@@ -62,6 +62,51 @@ def test_reading_back_decodes_the_escapes_everywhere(tmp_path):
     assert decode_escapes_in_document(doc.doc) == 0
 
 
+def _symbols_everywhere(document):
+    """Ω and ≤, which no r2000 codepage holds, in each kind of text."""
+    doc, msp = document.doc, document.doc.modelspace()
+    text = "ñ 45° Ω ≤ Ø"
+    msp.add_text(text)
+    msp.add_mtext(text)
+    block = doc.blocks.new("TAG")
+    block.add_text(text)
+    block.add_attdef("R", (0, 0), text)
+    msp.add_blockref("TAG", (5, 5)).add_attrib("R", text, (5, 5))
+    msp.add_linear_dim(base=(0, 3), p1=(0, 0), p2=(4, 0), text=text).render()
+    return text
+
+
+def _texts(document):
+    doc = document.doc
+    msp, block = doc.modelspace(), doc.blocks.get("TAG")
+    return {
+        "text": msp.query("TEXT").first.dxf.text,
+        "mtext": msp.query("MTEXT").first.text,
+        "in block": block.query("TEXT").first.dxf.text,
+        "attdef": block.query("ATTDEF").first.dxf.text,
+        "attrib": msp.query("INSERT").first.attribs[0].dxf.text,
+        "dimension": msp.query("DIMENSION").first.dxf.text,
+    }
+
+
+def test_symbols_come_back_from_a_dwg_in_every_kind_of_text(tmp_path):
+    import pytest
+
+    from formats import dwg_bridge
+
+    if not dwg_bridge.have_dwg_support() or not dwg_bridge.dwg_write_engine():
+        pytest.skip("no DWG converter")
+    document = Document.new()
+    text = _symbols_everywhere(document)
+    path = tmp_path / "symbols.dwg"
+    document.save_as(path)
+    opened = dwg_bridge.load_dwg(path)
+    assert _texts(opened) == dict.fromkeys(_texts(opened), text)
+    opened.save_as(path)                    # and once more
+    again = _texts(dwg_bridge.load_dwg(path))
+    assert again == dict.fromkeys(again, text)
+
+
 # -- Save as DWG on real drawings (the 2026-09-27 corpus sweep) -----------------
 
 def test_intermediate_writes_a_blob_mixing_lone_surrogates_and_other_text(tmp_path):

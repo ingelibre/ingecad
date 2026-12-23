@@ -88,19 +88,54 @@ def decode_escapes(text: str) -> str:
 
 
 def decode_escapes_in_document(doc) -> int:
-    """Decode the escapes of every MTEXT in a freshly-opened drawing.
+    """Decode the escapes of every text in a freshly-opened drawing.
 
-    Returns how many entities changed, for the tests. Only MTEXT: that is
-    where AutoCAD puts these escapes, and it is the only place we write them.
+    Returns how many entities changed, for the tests. MTEXT was the only one
+    for long, and a TEXT with an ohm or a "less than or equal" -- which the
+    codepage of an r2000 DWG cannot hold -- came back as its raw code.
     """
     changed = 0
-    for entity in _mtext_entities(doc):
-        text = entity.text
-        decoded = decode_escapes(text)
-        if decoded != text:
-            entity.text = decoded
-            changed += 1
+    for entity in _text_carriers(doc):
+        found = False
+        for owner, name in _text_fields(entity):
+            text = getattr(owner, name, None)
+            if isinstance(text, str) and "\\U+" in text:
+                decoded = decode_escapes(text)
+                if decoded != text:
+                    setattr(owner, name, decoded)
+                    found = True
+        changed += found
     return changed
+
+
+def _text_carriers(doc):
+    """Every entity that shows text -- model space, layouts and blocks,
+    attributes included."""
+    kinds = {"MTEXT", "TEXT", "ATTDEF", "DIMENSION", "MULTILEADER", "MLEADER"}
+    for block in doc.blocks:              # the layouts' own blocks too
+        for entity in block:
+            kind = entity.dxftype()
+            if kind in kinds:
+                yield entity
+            elif kind == "INSERT":
+                yield from entity.attribs
+
+
+def _text_fields(entity):
+    """(object, attribute name) of each text ``entity`` holds."""
+    kind = entity.dxftype()
+    if kind == "MTEXT":
+        return [(entity, "text")]
+    if kind in ("MULTILEADER", "MLEADER"):
+        content = getattr(getattr(entity, "context", None), "mtext", None)
+        return [(content, "default_content")] if content is not None else []
+    if not entity.dxf.hasattr("text"):
+        return []
+    fields = [(entity.dxf, "text")]
+    embedded = getattr(entity, "_embedded_mtext", None)     # multiline ATTRIB
+    if embedded is not None:
+        fields.append((embedded, "text"))
+    return fields
 
 
 def repair_invalid_defaults(doc) -> int:
