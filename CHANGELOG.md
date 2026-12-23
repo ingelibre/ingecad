@@ -36,6 +36,8 @@ their viewports, and fixes to printing, ORTHO, object snap and undo.
   their attributes and the pieces on other layers included. On a sheet, a
   layer frozen or recoloured in one viewport now is so inside the blocks
   that viewport shows, on screen and in the PDF.
+- **Command names are suggested at the Command: prompt only**, not while a
+  command waits for a point or an option.
 - **Symbols such as Ω and ≤ in single-line text, attributes and dimension
   texts read back from a DWG** as the symbol, not as `\U+03A9`.
 - **What a script, a plugin or the assistant draws stays on screen.** It
