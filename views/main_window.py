@@ -2299,6 +2299,8 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
             lambda: self.tools.tool is not None
             and self.tools.tool.wants_raw_text())
         self.command_line.input.tab_handler = self._on_tab
+        self.command_line.input.completion_check = (
+            lambda: self.tools.tool is None)
         # F2: the classic expanded text window (command history).
         from PySide6.QtGui import QShortcut
         QShortcut(QKeySequence("F2"), self, self._toggle_text_window)
