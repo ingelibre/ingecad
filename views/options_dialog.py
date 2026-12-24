@@ -695,6 +695,9 @@ class OptionsDialog(QDialog):
             window = self.parent()
             if window is not None and hasattr(window, "regen_in_memory"):
                 window.regen_in_memory()
+                # With no drawing there is nothing to regenerate, but the
+                # empty canvas wears the colour too.
+                window.viewport.update()
 
     def _pick_crosshair_color(self) -> None:
         from PySide6.QtWidgets import QColorDialog

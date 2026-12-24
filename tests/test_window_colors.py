@@ -143,3 +143,22 @@ def test_background_combo_offers_autocads_canvas_tones(qapp):
     offered = {dialog.color.itemData(i) for i in range(dialog.color.count())}
     assert "#FF0000" in offered
     dialog.reject()
+
+
+def test_an_empty_canvas_wears_the_chosen_background(qapp):
+    """Before the first regen there is no scene to ask: the canvas showed a
+    fixed dark colour at startup and in a new drawing, white background or
+    not, until a REGEN."""
+    from core import window_colors
+    from views.viewport import Viewport
+
+    viewport = Viewport()
+    try:
+        assert viewport._scene is None
+        assert viewport._light_background() is False
+        window_colors.set_background("model", "#ffffff")
+        assert viewport._light_background() is True      # dark crosshair
+        assert viewport._canvas_background() == (1.0, 1.0, 1.0, 1.0)
+    finally:
+        window_colors.restore("model")
+        viewport.deleteLater()

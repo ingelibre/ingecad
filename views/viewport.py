@@ -38,6 +38,7 @@ from PySide6.QtOpenGL import (
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import QApplication, QRubberBand
 
+from core import window_colors
 from core.paths import app_root
 from core.prefs import bool_pref, int_pref
 from render.batches import (THICK_DTYPE, VERTEX_DTYPE, Batch, Scene,
@@ -61,8 +62,6 @@ GL_ONE_MINUS_SRC_ALPHA = 0x0303
 
 SHADER_DIR = app_root() / "resources" / "shaders"
 
-# Classic dark model space (near-black, slightly blue like AutoCAD's default).
-BACKGROUND = (0.129, 0.149, 0.169)
 #: The hand cursor of PAN: light outline, dark fill (Marco's pick, 2026-09-27).
 HAND_INK = QColor(240, 244, 246)
 HAND_FILL = QColor(40, 44, 52, 230)
@@ -598,7 +597,7 @@ class Viewport(QOpenGLWidget):
     def initializeGL(self) -> None:
         self._gl = QOpenGLFunctions(self.context())
         self._gl.initializeOpenGLFunctions()
-        self._gl.glClearColor(*BACKGROUND, 1.0)
+        self._gl.glClearColor(*self._canvas_background())
 
         self._program = self._compile_program("line.vert", "line.frag")
         self._loc_mvp = self._program.uniformLocation("u_mvp")
@@ -1018,10 +1017,7 @@ class Viewport(QOpenGLWidget):
         gl.glDisable(GL_DEPTH_TEST)
         gl.glEnable(GL_BLEND)
         gl.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
-        if self._scene is not None and self._scene.background is not None:
-            gl.glClearColor(*self._scene.background)
-        else:
-            gl.glClearColor(*BACKGROUND, 1.0)
+        gl.glClearColor(*self._canvas_background())
         gl.glClear(GL_COLOR_BUFFER_BIT)
 
         if self._retired_stamp_bufs:
@@ -2168,16 +2164,20 @@ class Viewport(QOpenGLWidget):
             p.drawLine(at(-5, 0), at(5, 0))
             p.drawLine(at(0, -5), at(0, 5))
 
+    def _canvas_background(self) -> tuple:
+        """The colour behind the drawing: the scene's own, or the user's
+        model background while there is no scene yet (at startup, or in a
+        new drawing until its first regen)."""
+        if self._scene is not None and self._scene.background is not None:
+            return self._scene.background
+        return window_colors.rgba("model")
+
     def _light_background(self) -> bool:
-        if self._scene is None:
-            return False
-        if self._scene.paper is not None:
+        if self._scene is not None and self._scene.paper is not None:
             # Layout tab: the white sheet dominates the view — dark crosshair
             # and previews, like AutoCAD's black crosshair over paper.
             return True
-        if self._scene.background is None:
-            return False
-        r, g, b, _a = self._scene.background
+        r, g, b, _a = self._canvas_background()
         return (0.2126 * r + 0.7152 * g + 0.0722 * b) > 0.5
 
     def _set_soft_cursor(self, kind) -> None:

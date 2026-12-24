@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **The drawing background you chose shows from the start.** An empty drawing,
+  at startup or just created, stayed dark until a REGEN when the model
+  background was white or any other colour.
+
 ## v0.8.2 — 2026-12-24
 
 **IngeCAD has a new face.** Seven interface themes, dark and light, with the
