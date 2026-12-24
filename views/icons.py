@@ -1417,4 +1417,11 @@ def layer_state_icon(kind: str, state: bool) -> QIcon:
     (sun, or snowflake when frozen), ``lock`` (padlock, closed when True),
     ``plot`` (printer, struck out when False)."""
     key = (kind, bool(state))
-    return theme.themed_icon(("layer", *key), _LAYER_STATES[key])
+
+    def paint() -> QIcon:
+        icon = QIcon()
+        for density in _densities():
+            icon.addPixmap(_render(_LAYER_STATES[key], density))
+        return icon
+
+    return theme.themed_icon(("layer", *key), paint)

@@ -15,7 +15,7 @@ in this dialog.
 from __future__ import annotations
 
 from PySide6.QtCore import QSettings, Qt
-from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -182,7 +182,9 @@ class WindowColorsDialog(QDialog):
     # -- widgets -------------------------------------------------------------
     @staticmethod
     def _swatch_icon(hexv: str) -> QIcon:
-        pix = QPixmap(14, 14)
+        from views import theme
+
+        pix = theme.mark_pixmap(14)
         pix.fill(QColor(hexv))
         painter = QPainter(pix)
         painter.setPen(QPen(QColor(90, 90, 90), 1))

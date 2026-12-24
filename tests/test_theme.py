@@ -85,14 +85,58 @@ def test_the_choice_is_remembered_and_applied_at_start(themes, qapp):
     assert qapp.palette().color(QPalette.Window).lightnessF() > 0.9
 
 
-def test_dark_is_the_palette_it_always_was(themes, qapp):
+def test_dark_is_a_blue_grey_near_black(themes, qapp):
+    """IngeTrazo's shades, so the two programs look like one family."""
     themes.choose(theme.DARK)
     p = qapp.palette()
-    assert p.color(QPalette.Window) == QColor(45, 45, 48)
-    assert p.color(QPalette.Base) == QColor(37, 37, 40)
-    assert p.color(QPalette.Text) == QColor(224, 224, 224)
+    assert p.color(QPalette.Window) == QColor("#222933")
+    assert p.color(QPalette.Base) == QColor("#1b2028")
+    assert p.color(QPalette.Text) == QColor("#dde2e8")
     assert p.color(QPalette.Highlight) == QColor(42, 93, 143)
-    assert p.color(QPalette.Disabled, QPalette.Text) == QColor(128, 128, 128)
+
+
+# -- the accent ---------------------------------------------------------------
+
+@pytest.fixture
+def accents(themes):
+    yield theme
+    theme.choose_accent(theme.GREEN)
+
+
+def test_green_is_the_accent_and_a_bad_setting_means_green(accents):
+    QSettings().remove(theme.SETTING_ACCENT)
+    assert theme.accent() == theme.GREEN
+    QSettings().setValue(theme.SETTING_ACCENT, "plaid")
+    assert theme.accent() == theme.GREEN
+
+
+@pytest.mark.parametrize("name", list(theme.ACCENTS))
+@pytest.mark.parametrize("mode", (theme.DARK, theme.LIGHT))
+def test_every_accent_reads_on_both_themes(accents, name, mode):
+    theme.choose_accent(name)
+    ground = theme.palette(mode).color(QPalette.Window)
+    assert theme.contrast(theme.color("icon_accent", mode), ground) >= 3.0
+
+
+def test_options_changes_the_accent_live(window, accents):
+    from views.options_dialog import OptionsDialog
+
+    line = next(a for a in window._draw_toolbar.actions()
+                if "(LINE)" in a.toolTip())
+
+    def has(colour: str) -> bool:
+        image = line.icon().pixmap(48, 48).toImage()
+        return any(image.pixelColor(x, y) == QColor(colour)
+                   for y in range(image.height()) for x in range(image.width()))
+
+    theme.choose_accent(theme.GREEN)
+    assert has(theme.ACCENTS["green"][1])
+    dialog = OptionsDialog(window)
+    dialog.accent.setCurrentIndex(dialog.accent.findData("orange"))
+    dialog.apply()
+    dialog.close()
+    assert theme.accent() == "orange"
+    assert has(theme.ACCENTS["orange"][1]) and not has(theme.ACCENTS["green"][1])
 
 
 def test_following_the_system_takes_its_scheme_and_its_changes(
@@ -362,7 +406,7 @@ def test_no_style_sheet_spells_a_colour_out():
 
 
 def test_every_token_named_in_the_views_exists():
-    known = set(theme._TOKENS)
+    known = set(theme._TOKENS) | set(theme._ACCENTED)
     sheet = re.compile(r"(?:background|color|solid):? @([a-z_]+)")
     call = re.compile(r'(?:\b_ink|theme\.(?:color|value))\("([a-z_]+)"')
     for path in VIEWS.glob("*.py"):

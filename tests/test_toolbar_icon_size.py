@@ -100,7 +100,38 @@ def test_every_icon_fills_the_larger_sizes(qapp):
         assert inked and lost <= inked * 0.05, (name, lost, inked)
 
 
-def test_the_normal_size_paints_the_same_pixels_as_before(qapp):
-    for name, painter in icons._PAINTERS.items():
-        assert (icons.command_icon(name).pixmap(QSize(24, 24)).toImage()
-                == painter().toImage()), name
+def test_every_size_and_screen_scale_has_its_own_drawing(qapp, monkeypatch):
+    """A single 24 px pixmap was stretched on a scaled screen: blurred."""
+    from PySide6.QtGui import QGuiApplication
+
+    from views import theme
+
+    class Screen:
+        def __init__(self, ratio):
+            self.ratio = ratio
+
+        def devicePixelRatio(self):
+            return self.ratio
+
+    monkeypatch.setattr(QGuiApplication, "screens",
+                        staticmethod(lambda: [Screen(1.25), Screen(2.0)]))
+    monkeypatch.setattr(theme, "_icons", {})
+    sizes = {s.width() for s in icons.command_icon("LINE").availableSizes()}
+    for px in icons.TOOLBAR_SIZES:
+        for ratio in (1.0, 1.25, 2.0):
+            assert round(px * ratio) in sizes, (px, ratio)
+
+
+def test_the_icons_fill_their_button_evenly(qapp):
+    for name in icons._PAINTERS:
+        if name.startswith("SIDEBAR"):
+            continue
+        fit = icons._fit_for(name, icons._PAINTERS[name])
+        box, _full = icons._ink_box(
+            icons._render(icons._PAINTERS[name], 4, fit), 4)
+        assert 15 <= max(box.width(), box.height()) <= icons.SIZE, name
+        assert box.left() >= 0 and box.top() >= 0, name
+        assert abs(box.center().x() - icons.SIZE / 2) < 0.6, name
+        assert abs(box.center().y() - icons.SIZE / 2) < 0.6, name
+
+

@@ -14,7 +14,7 @@ combo, the layers table, the MTEXT editor and the toolbar ask here.
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -68,8 +68,9 @@ def aci_qcolor(aci: int) -> QColor:
 
 def swatch_icon(index: int, size: int = 13) -> QIcon:
     """The colour chip a combo or a table shows next to an index."""
-    pm = QPixmap(size, size)
-    pm.fill(Qt.transparent)
+    from views import theme
+
+    pm = theme.mark_pixmap(size)
     p = QPainter(pm)
     p.fillRect(1, 1, size - 2, size - 2, aci_qcolor(index))
     p.setPen(QPen(QColor(70, 70, 70)))

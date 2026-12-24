@@ -15,7 +15,7 @@ join a group dragged onto it or from their own right-click menu.
 from __future__ import annotations
 
 from PySide6.QtCore import QSettings, Qt, Signal
-from PySide6.QtGui import QColor, QIcon, QPixmap
+from PySide6.QtGui import QColor, QIcon
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QHBoxLayout,
@@ -70,8 +70,7 @@ def _line_sample(width: int, height: int, thickness: float, dashes=()):
     """A line across a small tile, in the theme's ink."""
     from PySide6.QtGui import QPainter, QPen
 
-    pm = QPixmap(width, height)
-    pm.fill(Qt.transparent)
+    pm = theme.mark_pixmap(width, height)
     p = QPainter(pm)
     pen = QPen(theme.color("sample"), thickness)
     if dashes:
@@ -697,7 +696,7 @@ class LayersPanel(QWidget):
 
         swatch = QTableWidgetItem(str(info.color))
         swatch.setTextAlignment(Qt.AlignCenter)
-        pm = QPixmap(12, 12)
+        pm = theme.mark_pixmap(12)
         pm.fill(aci_qcolor(info.color))
         if not theme.is_dark():             # a white chip on a white list
             from PySide6.QtGui import QPainter

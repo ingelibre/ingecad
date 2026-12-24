@@ -23,7 +23,7 @@ Apply applies and stays — the three buttons the dialog has always had.
 from __future__ import annotations
 
 from PySide6.QtCore import QSettings, Qt
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QIcon
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -275,6 +275,15 @@ class OptionsDialog(QDialog):
             tr("The colors of menus, toolbars, panels and dialogs. The "
                "drawing area keeps its own background: Colors..."))
         form.addRow(tr("Interface theme:"), self.theme)
+        self.accent = QComboBox(page)
+        for key, (label, dark, light) in theme.ACCENTS.items():
+            chip = theme.mark_pixmap(14)
+            chip.fill(QColor(dark if theme.is_dark() else light))
+            self.accent.addItem(QIcon(chip), tr(label), key)
+        self.accent.setCurrentIndex(self.accent.findData(theme.accent()))
+        self.accent.setToolTip(
+            tr("The second color of the icons, and the outline of what is on."))
+        form.addRow(tr("Accent color:"), self.accent)
         outer.addLayout(form)
 
         box = QGroupBox(tr("Window Elements"), page)
@@ -526,6 +535,8 @@ class OptionsDialog(QDialog):
         settings.setValue(SETTING_SHOW, self.show_startup.isChecked())
         if self.theme.currentData() != theme.choice():
             theme.choose(self.theme.currentData())
+        if self.accent.currentData() != theme.accent():
+            theme.choose_accent(self.accent.currentData())
 
         viewport = self.window.viewport
         viewport.lwt_on = self.show_lwt.isChecked()

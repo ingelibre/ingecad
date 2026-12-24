@@ -32,6 +32,24 @@ SETTING = "display/theme"
 DARK, LIGHT, SYSTEM = "dark", "light", "system"
 CHOICES = (DARK, LIGHT, SYSTEM)
 
+#: The accent: the second object of every icon, the handles and the outline
+#: of what is on. Green is IngeCAD's; Options > Display offers the others.
+#: key: (label, on dark, on light) -- each reads on its own ground.
+SETTING_ACCENT = "display/accent"
+GREEN = "green"
+ACCENTS: dict[str, tuple[str, str, str]] = {
+    GREEN: ("IngeCAD green", "#8bd450", "#3d8517"),
+    "blue": ("Blue", "#8fb8d8", "#2a74b0"),
+    "orange": ("Orange", "#f3843f", "#c2540f"),
+    "red": ("Red", "#f0716c", "#c4262e"),
+    "purple": ("Purple", "#c08ad8", "#8436a0"),
+    "yellow": ("Yellow", "#f0c040", "#8a6400"),
+    "grey": ("Light grey", "#b8bcc2", "#6a7078"),
+}
+#: Tokens painted in the accent.
+_ACCENTED = ("icon_accent", "handle_hover", "toggle_border",
+             "menu_button_border")
+
 #: token: (dark, light). A dark value is what the interface always had.
 _TOKENS: dict[str, tuple[str, str]] = {
     # -- surfaces
@@ -77,12 +95,9 @@ _TOKENS: dict[str, tuple[str, str]] = {
     "toggle_off": ("#6a6a6a", "#70767e"),
     "toggle_on": ("#e8e8e8", "#12263a"),
     "toggle_hover": ("#485462", "#b2b6bc"),
-    "toggle_border": ("#5b6676", "#7fa3c7"),
     "menu_button": ("#29303a", "#e5e7ea"),
     "menu_button_hover": ("#3d5063", "#c5d8ea"),
     "menu_button_pressed": ("#4a6480", "#aac6e1"),
-    "menu_button_border": ("#6a8aa8", "#4d7ba8"),
-    "handle_hover": ("#8fb8d8", "#a9cbe8"),
     # -- the opening window
     "loading_bg": ("#2b2b2b", "#f7f8f9"),
     "loading_border": ("#5a5a5a", "#b4b9c0"),
@@ -108,7 +123,6 @@ _TOKENS: dict[str, tuple[str, str]] = {
     "sample_table": ("#ebebeb", "#2b2d31"),
     # -- icons: the primary geometry, the second object, and the few others
     "icon": ("#d9dce1", "#55595f"),
-    "icon_accent": ("#8fb8d8", "#2a74b0"),
     "icon_rubber": ("#e3c26e", "#d9a92f"),
     "icon_rubber_tip": ("#d86b62", "#c0483e"),
     "icon_lamp": ("#f2c94c", "#a87500"),
@@ -128,7 +142,7 @@ _ROLES: dict[str, tuple[str, str]] = {
     "Base": ("#1b2028", "#fbfbfc"),
     "AlternateBase": ("#222933", "#f4f5f6"),
     "Text": ("#dde2e8", "#14161a"),
-    "PlaceholderText": ("#6c7581", "#80848a"),
+    "PlaceholderText": ("#7d8693", "#6c7076"),
     "Button": ("#29303a", "#e5e7ea"),
     "ButtonText": ("#dde2e8", "#14161a"),
     "BrightText": ("#ff6060", "#b3261e"),
@@ -136,7 +150,7 @@ _ROLES: dict[str, tuple[str, str]] = {
     "ToolTipText": ("#f0f3f7", "#14161a"),
     "Highlight": ("#2a5d8f", "#2a5d8f"),
     "HighlightedText": ("#ffffff", "#ffffff"),
-    "Link": ("#4aa3e0", "#0b62a8"),
+    "Link": ("#60a6e2", "#0b62a8"),
     "Light": ("#343a44", "#f8f8f9"),
     "Midlight": ("#29303a", "#dadce0"),
     "Mid": ("#29303a", "#cccfd4"),
@@ -148,6 +162,7 @@ _DISABLED_ROLES = ("WindowText", "Text", "ButtonText", "HighlightedText")
 
 _mode = DARK
 _choice = DARK
+_accent = GREEN
 
 
 # -- what is in use -----------------------------------------------------------
@@ -167,8 +182,43 @@ def choice() -> str:
     return chosen if chosen in CHOICES else DARK
 
 
+def accent() -> str:
+    """The accent the user chose; IngeCAD's green otherwise."""
+    chosen = str(QSettings().value(SETTING_ACCENT, GREEN)).lower()
+    return chosen if chosen in ACCENTS else GREEN
+
+
+def choose_accent(new: str) -> None:
+    """Remembered, and applied to what is on screen."""
+    global _accent
+    from PySide6.QtWidgets import QApplication
+
+    _accent = new if new in ACCENTS else GREEN
+    QSettings().setValue(SETTING_ACCENT, _accent)
+    app = QApplication.instance()
+    if app is not None:
+        _redress(app)
+
+
+def mark_pixmap(width: int, height: int | None = None) -> QPixmap:
+    """A transparent pixmap of that many logical pixels at the density of
+    the sharpest screen: a bare ``QPixmap(13, 13)`` is stretched, blurred,
+    on a scaled one. Painters draw on it in logical coordinates."""
+    from PySide6.QtGui import QGuiApplication
+
+    height = width if height is None else height
+    ratio = max([s.devicePixelRatio() for s in QGuiApplication.screens()]
+                or [1.0])
+    pixmap = QPixmap(round(width * ratio), round(height * ratio))
+    pixmap.setDevicePixelRatio(ratio)
+    pixmap.fill(Qt.transparent)
+    return pixmap
+
+
 def value(token: str, theme: str | None = None) -> str:
     """A token as written above, for a style sheet or HTML."""
+    if token in _ACCENTED:
+        return ACCENTS[_accent][1 if (theme or _mode) == DARK else 2]
     return _TOKENS[token][0 if (theme or _mode) == DARK else 1]
 
 
@@ -226,9 +276,10 @@ def _issue(icon: QIcon, again: Callable[[], QIcon]) -> QIcon:
 def themed_icon(key: tuple, painter: Callable[[], QPixmap | QIcon]) -> QIcon:
     """The icon ``painter`` draws in the colours of the theme in use. One
     icon per ``key`` and theme; a change of theme paints it again."""
-    cached = _icons.get((key, _mode))
+    look = (key, _mode, _accent)
+    cached = _icons.get(look)
     if cached is None:
-        cached = _icons[(key, _mode)] = _issue(
+        cached = _icons[look] = _issue(
             QIcon(painter()), lambda: themed_icon(key, painter))
     return cached
 
@@ -323,8 +374,9 @@ _watch: _SystemWatch | None = None
 
 def apply(app) -> None:
     """Dress the application as the setting says; called once at start."""
-    global _watch
+    global _watch, _accent
     app.setStyle("Fusion")
+    _accent = accent()
     if _watch is None:
         _watch = _SystemWatch(app)
         app.styleHints().colorSchemeChanged.connect(_watch.changed)

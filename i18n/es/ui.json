@@ -2345,6 +2345,12 @@
   "Dark": "Oscuro",
   "Light": "Claro",
   "Follow the system": "El del sistema",
+  "IngeCAD green": "Verde IngeCAD",
+  "Orange": "Naranja",
+  "Purple": "Morado",
+  "Light grey": "Gris claro",
+  "Accent color:": "Color de acento:",
+  "The second color of the icons, and the outline of what is on.": "El segundo color de los iconos y el borde de lo que está activo.",
   "Interface theme:": "Tema de la interfaz:",
   "The colors of menus, toolbars, panels and dialogs. The drawing area keeps its own background: Colors...": "Los colores de menús, barras, paneles y diálogos. El área de dibujo mantiene su propio fondo: Colores..."
 }
