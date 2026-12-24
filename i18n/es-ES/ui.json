@@ -449,6 +449,7 @@
   "Cannot open {name}: {error}": "No se puede abrir {name}: {error}",
   "Cannot read {name} as a PDF.": "No se puede leer {name} como PDF.",
   "Cannot read {name} as an image.": "No se puede leer {name} como imagen.",
+  "Cannot save {name}: the file is open in another program, or you may not write to it. Close it there and save again, or save with another name. The file on disk was not changed.": "No se puede guardar {name}: el archivo está abierto en otro programa o no tiene permiso para escribirlo. Ciérrelo allí y vuelva a guardar, o guarde con otro nombre. El archivo en disco no cambió.",
   "Cannot save {name}: {error}": "No se puede guardar {name}: {error}",
   "Category:": "Categoría:",
   "Center": "Centro",

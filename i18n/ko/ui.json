@@ -446,6 +446,7 @@
   "Cannot open {name}: {error}": "{name}을(를) 열 수 없습니다: {error}",
   "Cannot read {name} as a PDF.": "{name}을(를) PDF로 읽을 수 없습니다.",
   "Cannot read {name} as an image.": "{name}을(를) 이미지로 읽을 수 없습니다.",
+  "Cannot save {name}: the file is open in another program, or you may not write to it. Close it there and save again, or save with another name. The file on disk was not changed.": "{name}을(를) 저장할 수 없습니다. 파일이 다른 프로그램에서 열려 있거나 쓰기 권한이 없습니다. 그 프로그램에서 닫고 다시 저장하거나 다른 이름으로 저장하십시오. 디스크의 파일은 변경되지 않았습니다.",
   "Cannot save {name}: {error}": "{name}을(를) 저장할 수 없습니다: {error}",
   "Category:": "범주:",
   "Center": "중심",

@@ -161,6 +161,63 @@ def test_overwriting_in_place_puts_the_old_contents_back(tmp_path, monkeypatch):
     assert target.read_bytes() == b"old"
 
 
+def _held_by_another_program(monkeypatch, target):
+    """Windows, with the drawing open in a program that lets nobody write
+    or rename it."""
+    real = safe_save.shutil.copyfile
+
+    def copyfile(src, dst, **kw):
+        if os.fspath(target) in (os.fspath(src), os.fspath(dst)):
+            raise PermissionError(errno.EACCES, "Permission denied", str(dst))
+        return real(src, dst, **kw)
+    monkeypatch.setattr(safe_save, "_swap", lambda *_: False)
+    monkeypatch.setattr(safe_save.shutil, "copyfile", copyfile)
+
+
+def test_a_save_that_fails_keeps_the_backup_there_was(tmp_path, monkeypatch):
+    path = tmp_path / "plano.dxf"
+    _drawing(1).save_as(path)
+    first = path.read_bytes()
+    _drawing(2).save_as(path)
+    second = path.read_bytes()
+    monkeypatch.setattr(safe_save.shutil, "copy2",
+                        lambda src, dst: safe_save.Path(dst).write_bytes(
+                            safe_save.Path(src).read_bytes()))
+    _held_by_another_program(monkeypatch, path)
+    with pytest.raises(safe_save.FileInUse) as caught:
+        _drawing(3).save_as(path)
+    assert path.read_bytes() == second
+    assert (tmp_path / "plano.bak").read_bytes() == first
+    assert _names(tmp_path) == ["plano.bak", "plano.dxf"]
+    assert caught.value.filename == str(path)      # not a temporary folder
+
+
+def test_a_file_in_use_is_said_so_and_save_as_names_the_tab(
+        qapp, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+    from views.main_window import MainWindow
+
+    said = []
+    monkeypatch.setattr(QMessageBox, "warning",
+                        lambda _p, _t, text, *a: said.append(text))
+    path = tmp_path / "plano.dxf"
+    win = MainWindow()
+    try:
+        win.new_document()
+        assert win._write_document(path)
+        assert [b.text() for b in win._file_tabs.buttons] == ["plano.dxf"]
+        monkeypatch.setattr(safe_save.shutil, "copy2",
+                            lambda src, dst: safe_save.Path(dst).touch())
+        _held_by_another_program(monkeypatch, path)
+        assert not win._write_document(path)
+        assert len(said) == 1
+        assert "plano.dxf" in said[0] and str(tmp_path) not in said[0]
+        assert "Errno" not in said[0]
+    finally:
+        win.document.dirty = False
+        win.close()
+
+
 def test_dxfout_that_fails_keeps_the_file_it_was_replacing(
         qapp, tmp_path, monkeypatch):
     from views.main_window import MainWindow

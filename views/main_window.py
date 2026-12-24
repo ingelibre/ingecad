@@ -7062,13 +7062,20 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         try:
             engine, warnings = self._save_off_the_ui_thread(path, version)
         except Exception as exc:
-            QMessageBox.warning(
-                self,
-                tr("Save Drawing"),
-                tr("Cannot save {name}: {error}", name=path.name, error=str(exc)),
-            )
+            from core.safe_save import FileInUse
+
+            if isinstance(exc, FileInUse):
+                text = tr("Cannot save {name}: the file is open in another "
+                          "program, or you may not write to it. Close it "
+                          "there and save again, or save with another name. "
+                          "The file on disk was not changed.", name=path.name)
+            else:
+                text = tr("Cannot save {name}: {error}", name=path.name,
+                          error=str(exc))
+            QMessageBox.warning(self, tr("Save Drawing"), text)
             return False
         self.document.saved_to(path)
+        self._refresh_file_tabs()            # Save As names the tab too
         from core import recent as recent_mod
 
         recent_mod.add(path)

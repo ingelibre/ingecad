@@ -29,6 +29,11 @@ def backup_path(path: Path) -> Path:
     return Path(os.path.realpath(path)).with_suffix(".bak")
 
 
+class FileInUse(PermissionError):
+    """The finished drawing could not take the old one's place: another
+    program holds the file, or the user may not write to it."""
+
+
 @contextmanager
 def replacing(path: Path) -> Iterator[Path]:
     """Yield a path to write the new file to; when the block ends well the
@@ -43,6 +48,7 @@ def replacing(path: Path) -> Iterator[Path]:
         raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), str(path))
     staged = target.with_name(f".ingecad-{uuid.uuid4().hex[:12]}{target.suffix}")
     folder: Optional[Path] = None
+    backup: Optional[Path] = None
     try:
         # created and removed: a converter must find no file of that name,
         # or a run that wrote nothing would pass for one that did
@@ -59,11 +65,15 @@ def replacing(path: Path) -> Iterator[Path]:
         _flush(staged)
         if exists:
             _take_permissions(target, staged)
-            _keep_backup(target)
+            backup = _copy_for_backup(target)
         if folder is not None or not _swap(staged, target):
             _overwrite(staged, target)
+        if backup is not None:
+            _keep_backup(backup, target)
     finally:
         _remove(staged)
+        if backup is not None:
+            _remove(backup)
         if folder is not None:
             shutil.rmtree(folder, ignore_errors=True)
 
@@ -93,15 +103,25 @@ def _take_permissions(source: Path, dest: Path) -> None:
         pass          # a file system without them (FAT, a network share)
 
 
-def _keep_backup(target: Path) -> None:
-    """Copy *target* to its .bak. The save itself is safe without it, so a
-    disk with no room for the copy does not stop the save."""
+def _copy_for_backup(target: Path) -> Optional[Path]:
+    """Copy *target* beside it, to become its .bak once the save is done:
+    a save that fails must not replace the backup with a copy of the
+    drawing it left in place. The save itself is safe without a backup, so
+    a disk with no room for the copy does not stop it (None)."""
     part = target.with_name(f".ingecad-{uuid.uuid4().hex[:12]}.bak")
     try:
         shutil.copy2(target, part)
-        os.replace(part, backup_path(target))
     except OSError:
         _remove(part)
+        return None
+    return part
+
+
+def _keep_backup(part: Path, target: Path) -> None:
+    try:
+        os.replace(part, backup_path(target))
+    except OSError:
+        pass          # replacing() takes the copy away
 
 
 def _swap(staged: Path, target: Path) -> bool:
@@ -147,8 +167,10 @@ def _overwrite(staged: Path, target: Path) -> None:
     previous = folder / target.name
     try:
         shutil.copyfile(target, previous)
-    except OSError:
+    except OSError as exc:
         shutil.rmtree(folder, ignore_errors=True)
+        if isinstance(exc, PermissionError):
+            raise FileInUse(exc.errno, exc.strerror, str(target)) from exc
         raise
     try:
         shutil.copyfile(staged, target)
@@ -160,5 +182,7 @@ def _overwrite(staged: Path, target: Path) -> None:
             # the only good copy left: keep it and say where it is
             raise OSError(exc.errno, f"{exc.strerror} ({previous})") from exc
         shutil.rmtree(folder, ignore_errors=True)
+        if isinstance(exc, PermissionError):
+            raise FileInUse(exc.errno, exc.strerror, str(target)) from exc
         raise
     shutil.rmtree(folder, ignore_errors=True)

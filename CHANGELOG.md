@@ -13,7 +13,11 @@ snap, undo and the Windows menus is fixed.
   full, a DWG is also read back, and only then does it take the place of
   the old one. A DWG that cannot be read back is not saved over it.
 - **The previous version stays next to the drawing** as `name.bak`; to
-  recover it, rename it to its original extension.
+  recover it, rename it to its original extension. A save that fails keeps
+  the backup there was.
+- **A drawing open in another program is said to be so** when it cannot be
+  saved, instead of an error number, and the tab takes the new name after
+  Save As.
 - **A sheet saved as DWG keeps its windows in other programs** (#165).
   Other CAD programs took the sheet's first window for the sheet itself, so
   one window of each drawing was missing there; IngeCAD itself read them
@@ -39,6 +43,9 @@ snap, undo and the Windows menus is fixed.
 - **Plotting from the Model tab in UTM coordinates comes out whole.** At
   large scales (around 1:50) lines, circles and blocks were missing from
   the page, and at 1:100 everything was slightly shifted.
+- **A plot from the Model tab lands in the middle of the page.** The
+  margins were counted twice: everything was 3.5 mm right of and below the
+  centre, and a drawing fitted to the page lost its edge.
 - **A frozen layer hides the whole of the blocks inserted on it** (#182),
   their attributes and the pieces on other layers included. On a sheet, a
   layer frozen or recoloured in one viewport now is so inside the blocks

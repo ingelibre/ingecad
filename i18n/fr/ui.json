@@ -449,6 +449,7 @@
   "Cannot open {name}: {error}": "Impossible d'ouvrir {name} : {error}",
   "Cannot read {name} as a PDF.": "Impossible de lire {name} comme PDF.",
   "Cannot read {name} as an image.": "Impossible de lire {name} comme image.",
+  "Cannot save {name}: the file is open in another program, or you may not write to it. Close it there and save again, or save with another name. The file on disk was not changed.": "Impossible d'enregistrer {name} : le fichier est ouvert dans un autre programme, ou vous n'avez pas le droit d'y écrire. Fermez-le puis enregistrez à nouveau, ou enregistrez sous un autre nom. Le fichier sur le disque n'a pas changé.",
   "Cannot save {name}: {error}": "Impossible d'enregistrer {name} : {error}",
   "Category:": "Catégorie :",
   "Center": "Centre",
