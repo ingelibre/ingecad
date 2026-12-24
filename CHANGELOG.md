@@ -2,15 +2,6 @@
 
 ## v0.8.2.1 — 2026-12-24
 
-**The colour you chose, from the first second.** A short release on top of
-the new look of 0.8.2:
-
-- **The drawing background you chose shows from the start.** An empty drawing,
-  at startup or just created, stayed dark until a REGEN when the model
-  background was white or any other colour.
-
-## v0.8.2 — 2026-12-24
-
 **IngeCAD has a new face.** Seven interface themes, dark and light, with the
 accent colour you like; toolbar icons redrawn to be sharp on every screen; a
 command line that floats over the drawing, with its options one click away;
@@ -37,6 +28,9 @@ classic menus, toolbars and commands are where they always were.
   made.
 - In a narrow window the status bar leaves out its least used buttons
   instead of piling them up.
+- **The drawing background you chose shows from the start.** In 0.8.2 an
+  empty drawing, at startup or just created, stayed dark until a REGEN when
+  the model background was white or any other colour.
 
 ### Drawing and files
 - **A double-click on the mouse wheel is Zoom Extents** (#149).
@@ -68,6 +62,10 @@ classic menus, toolbars and commands are where they always were.
 - `docs/plugins.md` explains how a plugin follows the theme; an icon that
   would be lost on a light toolbar is darkened, or replaced by the
   `<name>-light` file beside it.
+
+## v0.8.2 — 2026-12-24
+
+The same release without the fix of the drawing background at startup.
 
 ## v0.8.1 — 2026-12-24
 
