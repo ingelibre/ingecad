@@ -51,7 +51,9 @@ def test_hiding_and_showing_is_remembered_and_the_f_key_still_works(win, qapp):
     win._toggle_mode("grid")       # what F7 does, button hidden or not
     assert win.viewport.grid_on != before
     # wide enough for every item whatever the font: the CI's is wider
-    win.statusBar().resize(4000, win.statusBar().height())
+    win.resize(3000, 700)
+    qapp.processEvents()
+    assert win.statusBar().width() > 2500
     win._set_statusbar_hidden(set())
     assert all(w.isVisible() for _k, _l, ws in win._statusbar_items() for w in ws)
 
