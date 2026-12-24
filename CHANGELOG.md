@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Sharp text in the Flatpak on every monitor.** It follows the desktop's
+  font smoothing now; the sandbox had subpixel smoothing off, and the text
+  looked blurred on a monitor at 100 %.
+
 ## v0.8.2.1 — 2026-12-24
 
 **IngeCAD has a new face.** Seven interface themes, dark and light, with the

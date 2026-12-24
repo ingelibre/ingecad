@@ -12,6 +12,34 @@
 # does not look there on its own, whatever its version happens to be.
 PYVER=$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')
 export PYTHONPATH="/app/lib/python${PYVER}/site-packages:${PYTHONPATH}"
+# The runtime's fontconfig turns subpixel smoothing off (10-sub-pixel-none)
+# whatever the desktop is set to, and the text looks blurred on a monitor at
+# 100 %, next to the same text on a scaled laptop screen. Ask the desktop,
+# through the settings portal, and follow it; no answer leaves all as it was.
+desktop_font_setting() {
+  timeout 2 gdbus call --session --dest org.freedesktop.portal.Desktop \
+    --object-path /org/freedesktop/portal/desktop \
+    --method org.freedesktop.portal.Settings.Read \
+    org.gnome.desktop.interface "$1" 2>/dev/null | sed -n "s/.*'\([a-z]*\)'.*/\1/p"
+}
+if [ -z "${FONTCONFIG_FILE:-}" ] \
+    && [ "$(desktop_font_setting font-antialiasing)" = rgba ]; then
+  ORDER=$(desktop_font_setting font-rgba-order)
+  case "$ORDER" in
+    rgb|bgr|vrgb|vbgr)
+      FONTS="${XDG_CACHE_HOME:-$HOME/.cache}/ingecad-fonts.conf"
+      if cat > "$FONTS" 2>/dev/null <<EOF
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<fontconfig>
+  <include>/etc/fonts/fonts.conf</include>
+  <match target="pattern"><edit name="rgba" mode="assign"><const>$ORDER</const></edit></match>
+  <match target="font"><edit name="rgba" mode="assign"><const>$ORDER</const></edit></match>
+</fontconfig>
+EOF
+      then export FONTCONFIG_FILE="$FONTS"; fi ;;
+  esac
+fi
 # Work from the user's own directory, NOT from /app. Anything that resolves a
 # relative path against the working directory — a file dialog above all — would
 # otherwise hand the host a sandbox-only path: the portal draws the chooser
