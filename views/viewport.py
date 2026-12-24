@@ -907,9 +907,12 @@ class Viewport(QOpenGLWidget):
         # Tracked here and not in resizeGL: resizeEvent always fires, even on
         # platforms without a GL context (CI's offscreen runner), keeping the
         # view transform testable headless.
-        super().resizeEvent(event)
+        # Before Qt's own: QOpenGLWidget paints inside it, and that frame
+        # stayed on screen with the old proportions (circles as ellipses
+        # after maximizing, until the mouse moved).
         self.view.width = max(self.width(), 1)
         self.view.height = max(self.height(), 1)
+        super().resizeEvent(event)
 
     def _mvp(self, ox: float = 0.0, oy: float = 0.0,
              space: bool = False) -> QMatrix4x4:
