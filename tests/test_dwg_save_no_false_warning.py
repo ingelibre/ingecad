@@ -167,3 +167,70 @@ def test_a_recent_autocad_plan_saves_as_dwg_without_a_warning(tmp_path: Path):
     numbers = [t.value for t in style.xtags.get_subclass("AcDbDetailViewStyle")
                if t.code == 40]
     assert 7.5 in numbers and 15.0 in numbers
+
+
+# A dynamic block's grip expression, as LibreDWG's dwg2dxf writes it from a
+# real plan. Its empty 1 before the 70 is how every AcDbEvalExpr starts.
+_GRIP_CLASS = """  0
+CLASS
+  1
+BLOCKGRIPLOCATIONCOMPONENT
+  2
+AcDbBlockGripExpr
+  3
+ObjectDBX Classes
+ 90
+1153
+280
+0
+281
+0
+"""
+_GRIP = """  0
+BLOCKGRIPLOCATIONCOMPONENT
+  5
+9F10
+330
+C
+100
+AcDbEvalExpr
+ 90
+4
+ 98
+33
+ 99
+4
+  1
+
+ 70
+40
+ 40
+1.0
+100
+AcDbBlockGripExpr
+ 91
+2
+300
+UpdatedEndX
+"""
+
+
+@pytest.mark.skipif(find_dxf2dwg() is None, reason="needs the bundled dxf2dwg")
+def test_a_plan_with_dynamic_blocks_saves_as_dwg_without_a_warning(tmp_path: Path):
+    """LibreDWG 0.15 started the expression's value code at -9999 ("none")
+    instead of 0, but kept testing for 0 to let the empty 1 through: each
+    expression logged an error, and every plan with dynamic blocks said
+    "Saved with a warning" (36 times on a 10 000-object plan)."""
+    from core.document import Document
+    from core.templates import new_document
+
+    stream = io.StringIO()
+    new_document("mm").doc.write(stream)
+    text = stream.getvalue().replace("CLASSES\n", "CLASSES\n" + _GRIP_CLASS, 1)
+    head, _tail = text.rsplit("  0\nENDSEC\n  0\nEOF", 1)
+    path = tmp_path / "dinamico.dxf"
+    path.write_text(head + _GRIP + "  0\nENDSEC\n  0\nEOF\n", encoding="utf-8")
+    document = Document.load(path)
+    assert document.doc.entitydb.get("9F10") is not None
+    _engine, warnings = document.save_as(tmp_path / "dinamico.dwg")
+    assert warnings == []

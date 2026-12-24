@@ -658,6 +658,9 @@ class UtmGridTool(Tool):
             return None
         return (box.extmin.x, box.extmin.y, box.extmax.x, box.extmax.y)
 
+    def ortho_applies(self) -> bool:
+        return self._stage != "second"      # the opposite corner is free
+
     def on_point(self, point) -> None:
         if self._stage == "first":
             self._corner = point

@@ -1,5 +1,135 @@
 # Changelog
 
+## v0.8.1 — 2026-12-24
+
+Saving no longer risks the drawing it replaces, the sheets of a DWG keep
+their viewports, and what users reported about printing, layers, object
+snap, undo and the Windows menus is fixed.
+
+### Saving and DWG
+- **A save that fails leaves the previous drawing as it was.** DXF and DWG
+  were written straight over the file: a full disk or a converter that
+  stopped halfway could lose both versions. Now the new file is written in
+  full, a DWG is also read back, and only then does it take the place of
+  the old one. A DWG that cannot be read back is not saved over it.
+- **The previous version stays next to the drawing** as `name.bak`; to
+  recover it, rename it to its original extension. A save that fails keeps
+  the backup there was.
+- **A drawing open in another program is said to be so** when it cannot be
+  saved, instead of an error number, and the tab takes the new name after
+  Save As.
+- **A sheet saved as DWG keeps its windows in other programs** (#165).
+  Other CAD programs took the sheet's first window for the sheet itself, so
+  one window of each drawing was missing there; IngeCAD itself read them
+  all.
+- **The sheets of a DWG open with their viewports on.** Since 0.6.7,
+  opening a DWG with several sheets left the viewports of every sheet but
+  the current one off: the sheet showed its title block and nothing in its
+  windows, and each save and open added one more main viewport. Nothing
+  was lost, and drawings already saved that way, as DWG or DXF, are
+  repaired when they are opened; save them again to keep the repair.
+- **Symbols such as Ω and ≤ in single-line text, attributes and dimension
+  texts read back from a DWG** as the symbol, not as `\U+03A9`.
+- **Drawings with Civil 3D objects save as DWG more faithfully**, and more
+  DWG files open in other programs after a save: the DWG converter is now
+  LibreDWG 0.15.
+- **Saving a plan with dynamic blocks as DWG no longer says "Saved with a
+  warning"** for nothing: the converter's log reported a false error for
+  each block parameter. The file it wrote was right.
+
+### Printing and sheets
+- **A sheet prints even when one of its objects cannot be drawn.** The
+  object is skipped; before, it stopped the whole plot or PDF.
+- **Plotting from the Model tab in UTM coordinates comes out whole.** At
+  large scales (around 1:50) lines, circles and blocks were missing from
+  the page, and at 1:100 everything was slightly shifted.
+- **A plot from the Model tab lands in the middle of the page.** The
+  margins were counted twice: everything was 3.5 mm right of and below the
+  centre, and a drawing fitted to the page lost its edge.
+- **A frozen layer hides the whole of the blocks inserted on it** (#182),
+  their attributes and the pieces on other layers included. On a sheet, a
+  layer frozen or recoloured in one viewport now is so inside the blocks
+  that viewport shows, on screen and in the PDF.
+- **The frame of a viewport on a layer that is off is not shown** (#146).
+
+### Drawing and editing
+- **With ORTHO on, the second corner of a window can be picked again** (#171) in
+  PLOT's Window and ZOOM Window, which refused every point, and MTEXT's
+  box, REVCLOUD's rectangle and the plugins' grids are no longer flattened.
+- **U after LINE takes back the whole command**, every segment of it, as
+  in classic CAD; it took one segment per U. While LINE runs, its Undo
+  option still goes back one segment at a time.
+- **TRIM takes construction lines and rays** by crossing and by fence (#144).
+- **EXTEND takes rays**: the base point moves back along the ray to the
+  nearest edge (#150).
+- **CIRCLE Tangent, tangent, radius takes polylines** (#12): their
+  straight and arc segments, as with Tan, Tan, Tan. A polyline answered
+  that only lines, circles and arcs could be picked.
+- **SNAPANG turns ORTHO, the snap and the grid** (#135), to draw along a
+  wall or a plot that is not square to the sheet without moving the UCS.
+  It is saved in the drawing; sheets and the block editor stay square.
+- **The Geometric Center snap is exact far from the origin**, as in
+  drawings in UTM coordinates.
+- **Object snaps stay quick on a road plan**, and Intersection always
+  answers (#111).
+- **What a script, a plugin or the assistant draws stays on screen.** It
+  disappeared when the next object was drawn, until a REGEN; the drawing
+  itself was right.
+- **Undoing MOVE, ROTATE or MIRROR works** on installations without
+  ezdxf's compiled extension.
+- **Undoing MIRROR puts back the data that plugins store in the object.**
+- **A wide polyline in a block scaled in X only keeps its height** (#145).
+- **The selection rectangle of a text is where the text is drawn.**
+- **A formatted text is laid out with the font it is drawn with.** Without
+  Arial installed, or in Arial Narrow, words stood too far apart and lines
+  broke early.
+- **An image or a drawing whose folder moved can be found again**: the
+  External References palette has a Change Path button (#164).
+
+### Speed on large plans
+- **Drawing on a large plan is smoother.** HATCH by a point looks around
+  the point first instead of taking apart every block on screen: on a
+  10 000-object plan a pick went from 5.6 s to 0.45 s. An undo no longer
+  queues a redraw of the whole plan, which froze the window for about 3 s
+  just as the next thing was being drawn.
+- **Undo freezes less on big plans.** Undoing a paste or a COPY of
+  thousands of objects takes them out in one pass instead of one by one,
+  and a plan with clipped block references no longer leaves the drawing's
+  clipping work for Python's garbage collector, which froze the window
+  about 1.5 s after every undo on a cadastral plan. A sheet whose
+  viewport has a polygonal boundary draws a third faster: text far from
+  the boundary is no longer clipped letter by letter against it, and an
+  undo there no longer throws away the redraw it started to begin another.
+
+### Window and command line
+- **On Windows the menus open with the window maximized** (#79, #101, #168):
+  the main window has the system's own title bar there.
+- **Command names are suggested at the Command: prompt only**, not while a
+  command waits for a point or an option.
+- **The command line completes the plugins' commands**, and the prompt of a
+  finished command no longer comes back with the next one's answers (#152).
+- **LAYFRZ, LAYTHW, LAYLCK and LAYULK have their icons** in the menu.
+
+### Extensions and Terrain
+- **Plugins, level 3 of the contract** (#151): geometry a plugin draws from
+  its own data can be marked so it is only edited together with its source
+  (and only while that plugin is on), plugins can give the assistant tools
+  of their own, put controls beside the current layer, and set up and take
+  down what they patch themselves (`on_activate`, `on_deactivate`), so
+  turning a plugin off and on again needs no restart. Tab and
+  Shift+Tab can move between a plugin tool's own fields (#155).
+- **An error in a plugin's tool is reported on the command line** instead of
+  leaving the window half-way through it (#175).
+- **Terrain: France** -- IGN's coordinate systems and imagery (#138).
+- **Terrain:** a damaged or oversized KMZ is reported, and a map tile cut
+  short by the connection is no longer kept as a good one.
+
+### Languages
+- **Simplified Chinese** (#148) and **Spanish (Spain)** (#169) are new, and
+  Hindi has its first strings (#158).
+- **French and Korean** are complete again, Roads speaks both, and the
+  Windows installer speaks Korean.
+
 ## v0.8.0 — 2026-11-10
 
 What users reported, fixed one by one, a wider contract for extensions,

@@ -16,8 +16,8 @@
 #     wine vendor/libredwg/win64/dwg2dxf.exe --version
 set -euo pipefail
 
-VERSION=${LIBREDWG_VERSION:-0.14.8597}
-SHA256=${LIBREDWG_SHA256:-af2646681858a78d756cfb9e0eeb6901f61be3d09ae8f56a98e94b1490dec4ed}
+VERSION=${LIBREDWG_VERSION:-0.15}
+SHA256=${LIBREDWG_SHA256:-fa24ad4798fcb68ac3432bc6658f037a58d094bde764fa2ca32d86a25266b48d}
 ICONV=${ICONV_VERSION:-1.17}
 ICONV_SHA256=${ICONV_SHA256:-8f74213b56238c85a50a5329f77e06198771e70dd9a739779f4c02f65d971313}
 HOST=x86_64-w64-mingw32
@@ -59,6 +59,8 @@ patch -p1 --forward --no-backup-if-mismatch < "$PATCH"
 echo "==> building for $HOST with $JOBS jobs"
 # --disable-werror: mingw warns about printf-format attributes that the
 # Linux build never sees; LibreDWG's own win64 release builds the same way.
+# PKG_CONFIG: 0.15 insists on one, for optional libraries we do not use.
+PKG_CONFIG=$(type -P true) \
 ./configure --host=$HOST --disable-shared --enable-static \
     --disable-bindings --disable-python --disable-werror \
     CPPFLAGS="-I$WORK/deps/include" LDFLAGS="-L$WORK/deps/lib" >/dev/null

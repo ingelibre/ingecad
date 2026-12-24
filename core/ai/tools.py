@@ -168,7 +168,17 @@ def call(host, name: str, args: Optional[dict] = None,
         return {"error": reason, "revision": host.document.revision}
     if isinstance(result, Image):
         return result
+    if result is not None and not isinstance(result, dict):
+        return {"error": f"{name} returned {type(result).__name__}, not an object",
+                "revision": host.document.revision}
     result = dict(result or {})
+    try:
+        import json
+
+        json.dumps(result)
+    except (TypeError, ValueError) as exc:
+        return {"error": f"{name} returned what JSON cannot carry: {exc}",
+                "revision": host.document.revision}
     if said:
         result["messages"] = list(said)
     result["revision"] = host.document.revision

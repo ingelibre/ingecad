@@ -396,6 +396,9 @@ def _modelspace_count(dxf_path: Path) -> int:
     return count
 
 
+_UNREADABLE = "could not re-open the saved DWG to verify it"
+
+
 def verify_dwg(source_dxf: Path, dwg_path: Path, stderr: str = "") -> list[str]:
     """Check a just-written DWG and return human-readable warnings (empty = OK).
 
@@ -428,7 +431,7 @@ def verify_dwg(source_dxf: Path, dwg_path: Path, stderr: str = "") -> list[str]:
                 tr("some drawing objects did not survive the save "
                    "({before} → {after})", before=n_src, after=n_back))
     except Exception:
-        warnings.append(tr("could not re-open the saved DWG to verify it"))
+        warnings.append(tr(_UNREADABLE))
     return warnings
 
 
@@ -456,9 +459,25 @@ def write_dwg(dxf_path: Path, dwg_path: Path, version: str = "r2000") -> list[st
     layout settings and a few r2013+ display features are simplified on the
     way out; the geometry, layers, blocks, text and hatches round-trip
     faithfully. Returns verification warnings (empty list = clean save).
+
+    ``dwg_path`` is replaced only by a finished DWG that reads back: if the
+    converter fails, or writes something nobody can open, this raises and
+    the file that was there stays as it was (core.safe_save).
     """
-    stderr = dxf_to_dwg(dxf_path, dwg_path, version)
-    return verify_dwg(Path(dxf_path), Path(dwg_path), stderr)
+    from core.i18n import tr
+    from core.safe_save import replacing
+
+    dwg_path = Path(dwg_path)
+    with replacing(dwg_path) as staged:
+        stderr = dxf_to_dwg(dxf_path, staged, version)
+        warnings = verify_dwg(Path(dxf_path), staged, stderr)
+        # without the reader nothing can be told either way: only warn
+        if (find_dwg2dxf() is not None
+                and tr(_UNREADABLE) in warnings):
+            raise DwgBridgeError(
+                tr("the DWG written could not be opened again, so the file "
+                   "on disk was not changed. Save as DXF instead."))
+    return warnings
 
 
 def dxf_to_dwg(dxf_path: Path, dwg_path: Path, version: str = "r2000") -> str:

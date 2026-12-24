@@ -166,3 +166,112 @@ def test_three_thousand_random_segments_answer_fast():
     t0 = time.perf_counter()
     trace_region(list(msp), (500, 500))
     assert time.perf_counter() - t0 < 2.0
+
+
+def test_a_pick_explodes_only_the_blocks_near_the_point(qapp, monkeypatch):
+    """Plaza Yanque (10 000 objects): a pick with the plan in view exploded
+    every block reference in it, for 5 s. A region closed in a small window
+    around the point is the one the whole view gives, so the search starts
+    there; a block reference far away is never exploded, and the region and
+    its islands are the same."""
+    from core import actions, xrefs
+    from views.main_window import MainWindow
+
+    win = MainWindow()
+    try:
+        win.new_document()
+        t = win.tools
+        doc = win.document.doc
+        block = doc.blocks.new("FAR")
+        for i in range(20):
+            block.add_line((0, i), (30, i))
+        t._execute(actions.insert_block("FAR", (900, 900)))
+        for a, b in (((0, 0), (100, 0)), ((100, 0), (100, 60)),
+                     ((100, 60), (0, 60)), ((0, 60), (0, 0)),
+                     ((20, 20), (40, 20)), ((40, 20), (40, 40)),
+                     ((40, 40), (20, 40)), ((20, 40), (20, 20))):
+            t._execute(actions.add_line(a, b))
+        view = win.viewport.view
+        view.width, view.height = 800, 800
+        view.cx, view.cy, view.scale = 500.0, 500.0, 0.75   # all of it in view
+        exploded = []
+        plain = xrefs.plain_entities
+
+        def spy(entity, document):
+            if entity.dxftype() == "INSERT":
+                exploded.append(entity.dxf.name)
+            return plain(entity, document)
+
+        monkeypatch.setattr(xrefs, "plain_entities", spy)
+        outer, islands = t.hatch_region_at((10, 10))
+        assert _area(outer) == pytest.approx(6000.0)
+        assert [round(_area(i)) for i in islands] == [400]
+        assert exploded == []
+    finally:
+        win.document.dirty = False
+        win.close()
+
+
+def test_a_block_explodes_by_window_to_what_the_whole_block_gives():
+    """Only the pieces of a block that may reach the window are exploded
+    (Plaza Yanque: 58 000 pieces of a few big blocks per pick); the region
+    traced from them is the one the whole block gives -- rotated, scaled,
+    with a circle and a nested block."""
+    import ezdxf
+
+    from core import xrefs
+
+    doc = ezdxf.new()
+    inner = doc.blocks.new("INNER")
+    inner.add_circle((5, 5), 2)
+    room = doc.blocks.new("ROOM")
+    for a, b in (((0, 0), (40, 0)), ((40, 0), (40, 30)),
+                 ((40, 30), (0, 30)), ((0, 30), (0, 0))):
+        room.add_line(a, b)
+    room.add_lwpolyline([(0, 0), (40, 0)])
+    room.add_blockref("INNER", (10, 10))
+    for i in range(50):                       # far away in the block
+        room.add_line((500 + i, 0), (500 + i, 30))
+    msp = doc.modelspace()
+    ref = msp.add_blockref("ROOM", (100, 200),
+                           dxfattribs={"rotation": 30, "xscale": 2, "yscale": 2, "zscale": 2})
+    point = ref.matrix44().transform((20, 15, 0))
+    window = (point.x - 120, point.y - 120, point.x + 120, point.y + 120)
+    whole = list(xrefs.plain_entities(ref, None))
+    near = list(xrefs.plain_entities_near(ref, None, window, {}))
+    assert len(near) < len(whole) - 40
+    a = region_at_point(whole, (point.x, point.y), window=window)
+    b = region_at_point(near, (point.x, point.y), window=window)
+    assert _area(a[0]) == pytest.approx(_area(b[0])) == pytest.approx(40 * 30 * 4)
+    assert sorted(round(_area(i), 6) for i in a[1]) == \
+        sorted(round(_area(i), 6) for i in b[1])
+    assert len(b[1]) == 1                     # the nested circle, an island
+
+
+def test_a_wall_beyond_the_first_window_still_splits_the_room(qapp):
+    """The search starts in a small window around the point: a wall it
+    does not reach (x = 80) must still cut the room the region comes from,
+    as tracing the whole view does."""
+    from core import actions
+    from views.main_window import MainWindow
+
+    win = MainWindow()
+    try:
+        win.new_document()
+        t = win.tools
+        # the room is one closed polyline: the first window takes it whole,
+        # and alone it closes the whole room around the point
+        t._execute(actions.add_polyline([(0, 0), (100, 0), (100, 60), (0, 60)],
+                                         closed=True))
+        t._execute(actions.add_line((80, 0), (80, 60)))
+        view = win.viewport.view
+        view.width, view.height = 800, 800
+        view.cx, view.cy, view.scale = 500.0, 500.0, 0.75
+        outer, islands = t.hatch_region_at((10, 10))
+        assert _area(outer) == pytest.approx(80 * 60)
+        assert islands == []
+        outer, _ = t.hatch_region_at((90, 10))
+        assert _area(outer) == pytest.approx(20 * 60)
+    finally:
+        win.document.dirty = False
+        win.close()

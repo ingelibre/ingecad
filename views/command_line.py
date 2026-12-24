@@ -54,6 +54,10 @@ class _PromptEdit(QLineEdit):
         # Tab and Shift+Tab with the typed text, offered to the running tool
         # (Tool.on_tab) before Qt moves the focus. True = used.
         self.tab_handler = lambda text, backwards: False
+        # True while command names may be completed: at the Command: prompt.
+        # While a command asks for a point or an option, what is typed is an
+        # answer, and an inline command name after it would mislead.
+        self.completion_check = lambda: True
 
     def _typed_text(self) -> str:
         """The text the user actually typed, without the inline suggestion.
@@ -127,7 +131,22 @@ class _PromptEdit(QLineEdit):
             self.setText(self._history[self._cursor]
                          if self._cursor < len(self._history) else "")
             return
+        typed = bool(event.text()) and event.text().isprintable()
         super().keyPressEvent(event)
+        if typed and not self.completion_check():
+            self._drop_suggestion()
+
+    def _drop_suggestion(self) -> None:
+        """Take back the inline command name the completer has just put
+        after the cursor (a trailing selection), keeping what was typed.
+        The completer runs inside QLineEdit's own keyPressEvent, so it is
+        undone right after it."""
+        if not self.hasSelectedText():
+            return
+        text = self.text()
+        start = self.selectionStart()
+        if start + len(self.selectedText()) == len(text):
+            self.setText(text[:start])
 
     def execute_typed(self) -> None:
         """Enter: run what is typed (nothing typed repeats, as ever)."""

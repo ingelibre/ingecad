@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -211,6 +212,14 @@ class PluginSpec:
     on_copy: Optional[Callable] = None
     ai_tools: tuple = ()
     bar_controls: tuple = ()
+    #: ``on_activate(ctx)`` / ``on_deactivate(ctx)`` (level 3): what the
+    #: plugin sets up for the whole program by itself (a patched class, a
+    #: timer, a file watcher) and takes down again, so turning it off
+    #: leaves nothing behind and turning it back on needs no restart. Run
+    #: once per program, not per window: when the first window turns the
+    #: plugin on, and when the last one turns it off.
+    on_activate: Optional[Callable] = None
+    on_deactivate: Optional[Callable] = None
 
 
 @dataclass
@@ -328,21 +337,23 @@ class PluginContext:
         self.fold_since(start, name)
 
     # -- level 3 ---------------------------------------------------------------
-    def mark_owner(self, entities, key: str) -> None:
+    def mark_owner(self, entities, key: str, *, plugin_id: str) -> None:
         """Make ``entities`` owners of the derived geometry sharing ``key``
-        (core/derived.py); one undo step."""
+        (core/derived.py); one undo step. The marks bind the user only
+        while the plugin ``plugin_id`` is on."""
         from core.derived import OWNER, MarkCommand
 
-        self.execute(MarkCommand(entities, OWNER, key))
+        self.execute(MarkCommand(entities, OWNER, key, plugin_id))
 
-    def mark_derived(self, entities, key: Optional[str] = None) -> None:
+    def mark_derived(self, entities, key: Optional[str] = None, *,
+                     plugin_id: str) -> None:
         """Make ``entities`` derived from the owner sharing ``key``: the user
         modifies them only together with it, and they show no grips.
         Without a key they are display-only: never picked, never modified by
         the user. One undo step."""
         from core.derived import DERIVED, MarkCommand
 
-        self.execute(MarkCommand(entities, DERIVED, key))
+        self.execute(MarkCommand(entities, DERIVED, key, plugin_id))
 
     def unmark_derived(self, entities) -> None:
         """Clear the owner or derived mark of ``entities``; one undo step."""
@@ -409,6 +420,13 @@ class _Activation:
     reactors: bool = False
     ai_tools: bool = False
     bar_controls: bool = False
+    derived: bool = False
+    hooked: bool = False          # counted in _HOOKED (on_activate ran or was due)
+
+
+#: Windows that have each plugin on, per program: on_activate runs at the
+#: first, on_deactivate at the last.
+_HOOKED: "Counter[str]" = Counter()
 
 
 # -- where plugins live --------------------------------------------------------
@@ -674,6 +692,27 @@ class PluginManager:
         echo = getattr(host, "echo", None) or (lambda text: None)
         return PluginContext(host=host, echo=echo)
 
+    def _hook_up(self, spec, ctx, record) -> None:
+        """Count this window in; the program's first one runs on_activate."""
+        if _HOOKED[spec.id] == 0 and spec.on_activate is not None:
+            spec.on_activate(ctx)
+        _HOOKED[spec.id] += 1
+        record.hooked = True
+
+    def _hook_down(self, spec, ctx, record) -> None:
+        """Count this window out; the program's last one runs on_deactivate.
+        Its failure is told, and the rest of the deactivation goes on."""
+        if not record.hooked:
+            return
+        record.hooked = False
+        _HOOKED[spec.id] -= 1
+        if _HOOKED[spec.id] > 0 or spec.on_deactivate is None:
+            return
+        try:
+            spec.on_deactivate(ctx)
+        except Exception as exc:          # noqa: BLE001 - a plugin's fault
+            ctx.echo(f"{spec.name}: on_deactivate: {type(exc).__name__}: {exc}")
+
     def activate(self, plugin_id: str) -> bool:
         """Register everything the spec declares; False if unavailable."""
         if plugin_id in self._active:
@@ -686,6 +725,10 @@ class PluginManager:
         record = _Activation()
         self._active[plugin_id] = record
         try:
+            from core import derived
+
+            derived.plugin_on(spec.id)        # its derived geometry binds
+            record.derived = True
             # tools first: a command that starts a tool must find it
             host.register_tools(dict(spec.tools), spec.id)
             record.tools = list(spec.tools)
@@ -732,6 +775,8 @@ class PluginManager:
                     and self.toolbar_enabled(spec.id):
                 host.add_toolbar(spec)
                 record.toolbar = True
+            # last: what it sets up may use what was just registered
+            self._hook_up(spec, ctx, record)
             host.menus_changed()
         except Exception as exc:
             self.deactivate(plugin_id)
@@ -746,6 +791,11 @@ class PluginManager:
         if record is None or self.host is None:
             return
         host = self.host
+        loaded = self.loaded.get(plugin_id)
+        if loaded is not None and loaded.spec is not None:
+            # first: it takes down what it set up while its commands,
+            # tools and reactors are still there
+            self._hook_down(loaded.spec, self.context(), record)
         for name in record.commands:
             host.unregister_command(name)
         for alias in record.aliases:
@@ -758,6 +808,10 @@ class PluginManager:
             from core.ai import tools as ai_tools
 
             ai_tools.unregister_plugin_tools(plugin_id)
+        if record.derived:
+            from core import derived
+
+            derived.plugin_off(plugin_id)
         if record.grip_types:
             from core import select
 

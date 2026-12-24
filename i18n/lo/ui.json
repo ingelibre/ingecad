@@ -2029,7 +2029,7 @@
   "Selection filter: nothing can be selected.": "ຕົວກອງການເລືອກ: ບໍ່ສາມາດເລືອກສິ່ງໃດໄດ້.",
   "Selection filter by object type: nothing": "ຕົວກອງການເລືອກຕາມປະເພດວັດຖຸ: ບໍ່ມີ",
   "Enter command name to repeat:": "ປ້ອນຊື່ຄຳສັ່ງທີ່ຈະເຮັດຄືນ:",
-  "EXTEND supports LINE, ARC and PLINE for now.": "ຕອນນີ້ EXTEND ຮອງຮັບສະເພາະ LINE, ARC ແລະ PLINE.",
+  "EXTEND supports LINE, ARC, PLINE and RAY for now.": "ຕອນນີ້ EXTEND ຮອງຮັບສະເພາະ LINE, ARC, PLINE ແລະ RAY.",
   "Current settings: Projection=UCS, Edge=None, Mode={mode}": "ການຕັ້ງຄ່າປັດຈຸບັນ: ການສາຍພາບ=UCS, ຂອບ=ບໍ່ມີ, ໂໝດ={mode}",
   "Trim mode|Quick": "ດ່ວນ",
   "Trim mode|Standard": "ມາດຕະຖານ",

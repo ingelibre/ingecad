@@ -1088,3 +1088,58 @@ def test_an_elliptical_arc_starts_at_the_first_axis_endpoint():
     assert tuple(ellipse.end_point)[:2] == pytest.approx((350, 425))
     win.document.dirty = False
     win.close()
+
+
+@pytest.mark.parametrize("mirrored", [False, True])
+def test_circle_ttr_takes_a_polylines_arc_segment(mirrored):
+    """#12: a polyline answered "Tangent picks support lines, circles and
+    arcs." Classic CAD's Ttr takes its segments: here the arc one, in a
+    polyline drawn normally and in a mirrored one (extrusion -Z)."""
+    h = Harness()
+    s = -1.0 if mirrored else 1.0
+    # (0,0) -> (50,0) straight, then a half circle to (50,50): centre
+    # (50,25), radius 25, bulging away from the origin
+    pl = h.msp.add_lwpolyline([(0, 0, 0, 0, 0), (50, 0, 0, 0, 1), (50, 50, 0, 0, 0)],
+                              format="xyseb")
+    if mirrored:
+        pl.dxf.extrusion = (0, 0, -1)          # the same shape, x negated
+    wall = h.msp.add_line((90.0 * s, -100.0), (90.0 * s, 100.0))
+
+    class Services:
+        def pick_entity(self, point):
+            return wall if abs(point[0]) > 85 else pl
+
+    h.ctx.services = Services()
+    tool = CircleTool(h.ctx)
+    tool.start()
+    assert tool.on_option("T")
+    tool.on_point((75.0 * s, 25.0))               # the arc segment
+    tool.on_point((90.0 * s, 40.0))               # the wall
+    assert tool.on_option("10")
+    circles = list(h.msp.query("CIRCLE"))
+    assert len(circles) == 1, h.prompts
+    c = circles[0].dxf.center
+    # tangent to the wall (x = 80) and outside the arc's circle (25 + 10)
+    assert c.x == pytest.approx(80.0 * s)
+    assert math.hypot(c.x - 50.0 * s, c.y - 25.0) == pytest.approx(35.0)
+    assert c.y > 25.0                             # the side of the picks
+
+
+def test_circle_ttr_takes_a_polylines_straight_segment():
+    h = Harness()
+    pl = h.msp.add_lwpolyline([(0, 0), (100, 0), (100, 100)])   # X axis, then up
+    l2 = h.msp.add_line((0.0, 0.0), (0.0, 100.0))               # Y axis
+
+    class Services:
+        def pick_entity(self, point):
+            return l2 if point[0] < 1 else pl
+
+    h.ctx.services = Services()
+    tool = CircleTool(h.ctx)
+    tool.start()
+    assert tool.on_option("T")
+    tool.on_point((50.0, 0.5))                    # the polyline's first segment
+    tool.on_point((0.5, 50.0))
+    assert tool.on_option("10")
+    c = h.msp.query("CIRCLE")[0].dxf.center
+    assert (c.x, c.y) == (pytest.approx(10.0), pytest.approx(10.0))

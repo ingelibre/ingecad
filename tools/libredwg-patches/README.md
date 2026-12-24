@@ -3,6 +3,74 @@
 IngeCAD embeds LibreDWG's `dwg2dxf`/`dxf2dwg` as satellite converters
 (`vendor/libredwg/bin`, gitignored).
 
+## Current state -- 2026-12-18: re-based on 0.15, the stable release
+
+`current/ingecad-vendor-0.15.patch`, about 195 added lines (the 0.14.8597
+stack was 2900). 0.15 (2026-11-28) carries nearly every pull request of ours,
+merged or redone. It is a stable release on purpose: upstream removes its
+pre-releases, and the 0.14.8597 tarball was gone by 2026-12-17, which broke
+the installers' build. What is left is vendor-only, none of it reported yet:
+
+Carried over from the old stack:
+
+- **Layer groups:** a 330 inside `AcDbXrecord` is data (2026-10-29 below).
+- **RADIM/DMDIM** annotation contexts out of `DEBUG_CLASSES` (2026-10-10).
+- **DIMENSION_ANG3PT's group 16** no longer ends the import: `name` is the
+  full type there, so the test is `memBEGINc`, not `strEQc`. Everything
+  after the first such dimension was lost.
+- **A proxy's format version** (95) is maintenance release << 16 | dwg
+  version, clamped to the target's, or ODA refuses the file ("Out of range").
+- **A large entity preview:** only the reader can bound it by the object's
+  size; the encoder wrote the size and skipped the bytes.
+
+New, made necessary by what 0.15 does differently:
+
+- **An entity of an unstable class was lost** (`dwg_dxf_variable_type`).
+  ARCALIGNEDTEXT went from unhandled (written as a proxy) to unstable
+  (written as nothing): a real plan lost its 33 arc texts on opening. It goes
+  out as ACAD_PROXY_ENTITY with its graphics again, as ODA writes it.
+- **A proxy's object ids were taken for its owner and its dictionary.** 0.15
+  writes the application's data and handles of a proxy; on the way back, the
+  330 and 360 in `AcDbProxyEntity` overwrote `ownerhandle` and
+  `xdicobjhandle`, the entity left its block and ODA dropped it (858 Civil 3D
+  objects of one plan). `add_proxy_objid` takes them, with the DXF codes
+  (330 soft pointer, 340 hard pointer, 350 soft owner, 360 hard owner) both
+  ways.
+- **r2007+ proxy data in an older drawing** is left out, graphics kept: it is
+  in a format the target cannot hold. A DXF keeps it.
+- **A quadratic fit spline** went out with degree 2 and the cubic control
+  points 0.15 computes from its fit points: one knot too many, and ezdxf
+  cannot build the curve. It goes out as degree 3, as ODA writes it; the
+  curves match ODA's to 0.000 % of their size.
+- **A dynamic block's expression logged a false error** ("Invalid DXF code 1
+  for AcDbEvalExpr.value_code -9999"). 0.15 starts `value_code` at -9999
+  ("none") but still tested for 0 to let the empty 1 before the 70 through,
+  so every plan with dynamic blocks was saved "with a warning" (36 times on
+  a 10 000-object plan). The DWG it writes is byte for byte the same.
+- **A sheet's main viewport read as off in other programs** (#165). The VX
+  table of an r2000 DWG starts with a record that is no viewport's (off,
+  pointing nowhere); AutoCAD and ODA always write it, and ODA skips the
+  first record. `in_dxf` wrote none, so ODA took the main viewport (id 1)
+  for an off one and the first window became the sheet: the window was
+  gone. In 23 of 30 corpus plans with windows, ODA lost one of them in the
+  DWG saved by IngeCAD; with the placeholder record it keeps every one, as
+  IngeCAD counts them. LibreDWG's `make check` passes.
+
+ODA as the judge, 119 corpus drawings through IngeCAD's whole save path
+(load, intermediate DXF, `dxf2dwg`), 0.14.8597 stack against this one: 105
+the same, 14 better (8 that ODA rejected and 2 that could not be written now
+read), none worse. Reading, 1657 drawings: no real drawing worse; three r11
+samples and two r1.4 ones read differently, and ODA either agrees with 0.15
+or rejects them. 16 % less time. The Windows converters (wine) give byte for
+byte the files of the Linux ones.
+
+Both build scripts pass `PKG_CONFIG=true`: 0.15's configure insists on a
+pkg-config, only for libraries of programs that are not shipped.
+
+---
+
+The sections below describe the 0.14 stack, as it was built up.
+
 ## 2026-10-29: layer groups keep their layers in the DWG
 
 Appended to `current/ingecad-vendor-0.14.8597.patch`. Found while adding
@@ -233,7 +301,7 @@ xref (70 = 4, 1 = `./FormatoA4.dxf`; before: 0 and empty). `make check`
 270/0; `dwg_fuzz.py run --count 500` identical seed by seed to the build
 without it.
 
-## Current state — 2026-09-27: re-based on 0.14.8597
+## Previous state — 2026-09-27: re-based on 0.14.8597
 
 `current/ingecad-vendor-0.14.8597.patch` carries everything below onto the
 0.14.8597 release (2026-09-10; 15 commits since 0.14.8580, among them an

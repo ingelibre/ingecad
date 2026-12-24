@@ -388,6 +388,125 @@ def _explode(entity, depth: int):
     yield entity
 
 
+def _uniform_flat(insert) -> bool:
+    """A block reference placed flat on the XY plane at one scale: its
+    pieces keep their kind when moved into place (a circle stays one)."""
+    try:
+        sx, sy, sz = (abs(insert.dxf.get(k, 1.0)) for k in ("xscale", "yscale", "zscale"))
+        extrusion = insert.dxf.get("extrusion", (0.0, 0.0, 1.0))
+    except Exception:  # noqa: BLE001
+        return False
+    return (abs(sx - sy) <= 1e-9 * max(sx, 1.0) and abs(sx - sz) <= 1e-9 * max(sx, 1.0)
+            and sx > 0 and abs(extrusion[0]) < 1e-12 and abs(extrusion[1]) < 1e-12
+            and extrusion[2] > 0)
+
+
+def _quick_box(e):
+    """The XY extents of a LINE, a straight LWPOLYLINE, a CIRCLE or an ARC
+    (its full circle) read from its own numbers, or None for anything else:
+    ezdxf's extents cost a path each, and a block may hold 50 000 pieces."""
+    t = e.dxftype()
+    try:
+        if t == "LINE":
+            s, f = e.dxf.start, e.dxf.end
+            return (min(s.x, f.x), min(s.y, f.y), max(s.x, f.x), max(s.y, f.y))
+        extrusion = e.dxf.get("extrusion", (0.0, 0.0, 1.0))
+        if abs(extrusion[0]) > 1e-12 or abs(extrusion[1]) > 1e-12 or extrusion[2] <= 0:
+            return None                      # OCS: not world coordinates
+        if t == "LWPOLYLINE":
+            points = e.get_points("xyb")
+            if not points or any(p[2] for p in points):
+                return None
+            xs = [p[0] for p in points]
+            ys = [p[1] for p in points]
+            return (min(xs), min(ys), max(xs), max(ys))
+        if t in ("CIRCLE", "ARC"):
+            c, r = e.dxf.center, abs(e.dxf.radius)
+            return (c.x - r, c.y - r, c.x + r, c.y + r)
+    except Exception:  # noqa: BLE001
+        return None
+    return None
+
+
+def _block_boxes(block, cache: dict) -> list:
+    """(entity, (x0, y0, x1, y1) or None) of each piece of ``block``, in
+    the block's own coordinates; computed once per block and pick."""
+    key = block.name
+    if key not in cache:
+        from ezdxf import bbox as ezbbox
+
+        rows = []
+        for e in block:
+            if e.dxftype() == "ATTDEF":
+                continue                   # drawn by the INSERT's ATTRIBs
+            quick = _quick_box(e)
+            if quick is not None:
+                rows.append((e, quick))
+                continue
+            try:
+                box = ezbbox.extents([e], fast=True)
+                rows.append((e, (box.extmin.x, box.extmin.y, box.extmax.x,
+                                 box.extmax.y) if box.has_data else None))
+            except Exception:  # noqa: BLE001 -- unknown size: keep it
+                rows.append((e, None))
+        cache[key] = rows
+    return cache[key]
+
+
+def _explode_near(entity, window, cache: dict, depth: int):
+    """:func:`_explode` that leaves out, unexploded, the pieces of a block
+    lying wholly outside ``window`` -- a block touching the window brings
+    only what may matter there. Anything it cannot place exactly is
+    exploded whole, as before."""
+    if depth > MAX_DEPTH:
+        return
+    if entity.dxftype() != "INSERT":
+        yield entity
+        return
+    block = entity.doc.blocks.get(entity.dxf.name) if entity.doc else None
+    if block is None or not _uniform_flat(entity) or entity.dxf.hasattr("row_count") \
+            and (entity.dxf.row_count > 1 or entity.dxf.column_count > 1):
+        for child in _explode(entity, depth):
+            yield child
+        return
+    try:
+        m = entity.matrix44()
+        back = m.copy()
+        back.inverse()
+        x0, y0, x1, y1 = window
+        corners = [back.transform((x, y, 0.0)) for x in (x0, x1) for y in (y0, y1)]
+    except Exception:  # noqa: BLE001
+        yield from _explode(entity, depth)
+        return
+    bx0 = min(c.x for c in corners)
+    bx1 = max(c.x for c in corners)
+    by0 = min(c.y for c in corners)
+    by1 = max(c.y for c in corners)
+    for piece, box in _block_boxes(block, cache):
+        if box is not None and (box[2] < bx0 or box[0] > bx1
+                                or box[3] < by0 or box[1] > by1):
+            continue
+        try:
+            child = piece.copy()
+            child.transform(m)
+        except Exception:  # noqa: BLE001 -- not movable alone: whole block
+            yield from _explode(entity, depth)
+            return
+        yield from _explode_near(child, window, cache, depth + 1)
+
+
+def plain_entities_near(entity, document, window, cache: dict):
+    """:func:`plain_entities` for a boundary set limited to ``window``:
+    block pieces wholly outside it are left out. ``cache`` is shared by the
+    calls of one pick (the pieces' sizes, per block)."""
+    if entity.dxftype() == "INSERT" and document is not None:
+        block = entity.doc.blocks.get(entity.dxf.name) if entity.doc else None
+        if block is not None and is_xref_block(block):
+            yield from virtual_entities(entity, document)
+            return
+    yield from _explode_near(entity, window, cache, 0)
+
+
 def plain_entities(entity, document=None):
     """``entity`` as the plain entities it draws: a block reference
     expanded (nested ones too), an xref's drawing when ``document`` is the
@@ -587,6 +706,52 @@ class SetXrefPathCommand(Command):
         block = document.doc.blocks.get(self.block_name)
         if block is not None:
             block.block.dxf.xref_path = self.old_path
+        document.dirty = True
+
+
+class SetImagePathCommand(Command):
+    """The palette's path change for an image (AutoCAD's Found At / Browse):
+    the IMAGEDEF points at the file where it is now (#164). The image's
+    size in pixels follows the new file when it can be read, as the image
+    is drawn from it."""
+
+    name = "IMAGE Path"
+    needs_regen = True
+
+    def __init__(self, handle: str, new_path: str) -> None:
+        self.handle = handle
+        self.new_path = new_path
+        self._old: dict = {}
+
+    def _definition(self, document):
+        image_def = document.doc.entitydb.get(self.handle)
+        if image_def is None or image_def.dxftype() != "IMAGEDEF":
+            return None
+        return image_def
+
+    def do(self, document) -> None:
+        image_def = self._definition(document)
+        if image_def is None:
+            return
+        self._old = {key: image_def.dxf.get(key)
+                     for key in ("filename", "image_size")}
+        image_def.dxf.filename = self.new_path
+        try:
+            import PIL.Image
+
+            with PIL.Image.open(self.new_path) as picture:
+                image_def.dxf.image_size = picture.size
+        except Exception:  # noqa: BLE001 -- a file PIL cannot read keeps its size
+            pass
+        document.dirty = True
+
+    def undo(self, document) -> None:
+        image_def = self._definition(document)
+        if image_def is None:
+            return
+        for key, value in self._old.items():
+            if value is not None:
+                image_def.dxf.set(key, value)
         document.dirty = True
 
 

@@ -271,9 +271,9 @@ derived (`core/derived.py`):
 ```python
 with ctx.transaction("Wall"):
     ctx.execute(AddWall(...))                  # the object the data lives in
-    ctx.mark_owner([axis], key=wall_id)
-    ctx.mark_derived(outline_lines, key=wall_id)
-    ctx.mark_derived([preview])                # no key: display only
+    ctx.mark_owner([axis], key=wall_id, plugin_id="walls")
+    ctx.mark_derived(outline_lines, key=wall_id, plugin_id="walls")
+    ctx.mark_derived([preview], plugin_id="walls")   # no key: display only
 ```
 
 | mark | what the user can do with it |
@@ -288,8 +288,19 @@ copied lines stay together without translating handles. The plugin itself
 is never restricted. Read-only commands (LIST, distances) see derived
 geometry as usual, and the assistant's tools refuse it like a locked layer.
 Inside a command of its own, a plugin marks the entities it creates with
-`derived.mark_owner(entity, key)` and `derived.mark_derived(entity, key)`
-instead.
+`derived.mark_owner(entity, key, plugin)` and
+`derived.mark_derived(entity, key, plugin)` instead.
+
+**The marks bind only while the plugin that made them is on.** Each one
+names its plugin (`plugin_id`): with that plugin off, uninstalled, or
+missing in the IngeCAD that opens the drawing, the lines are ordinary ones
+again, so a plugin that is off leaves nothing locked. A mark that names no
+plugin binds nothing. A derived line whose owner is no longer in the
+drawing (the user erased it) is free too.
+
+Not covered yet: commands that take ONE object by a pick (TRIM, EXTEND,
+BREAK, FILLET...) do not check the mark, and building a selection click by
+click checks each click on its own, not the set it adds to.
 ### Tools for the assistant (`ai_tools`, level 3)
 
 The assistant (docs/ai.md) reads and changes the drawing through a
@@ -324,6 +335,11 @@ PLUGIN = PluginSpec(id="topografia", name="...", api_version=3, ai_tools=(
   changes join the assistant's one undo step, as the core's do.
   `confirm_text(ctx, args)` returns a question for the user before
   something U cannot take back.
+- Change the drawing only through `ctx.execute` (Commands, so U takes it
+  back), and give `confirm_text` to anything destructive: a text inside a
+  colleague's drawing can talk a model into calling a tool.
+- An exception in the handler, or a result that is not a JSON object,
+  reaches the model as `{"error": ...}` (and the log), never the window.
 - The tools are added on activation and removed on deactivation. Through
   MCP, `tools/list` asks the open window, so a client sees them while
   IngeCAD is open with the plugin on.
@@ -414,6 +430,35 @@ PLUGIN = PluginSpec(id="arquitectura", name="...", api_version=3, bar_controls=(
   `"status"`, or a repeated `id` keeps the plugin from activating, with
   nothing left behind.
 
+### Setting up and taking down (`on_activate`, `on_deactivate`, level 3)
+
+Everything a spec declares is registered when the plugin is turned on and
+removed when it is turned off. What a plugin sets up by itself -- a class
+it patches, a timer, a file watcher -- it takes down in `on_deactivate(ctx)`
+and puts back in `on_activate(ctx)`: a module is imported once per
+program, so set up at import time it would not come back when the plugin
+is turned on again without a restart.
+
+```python
+def _on(ctx):
+    MoveTool.on_point = _my_on_point
+
+def _off(ctx):
+    MoveTool.on_point = _original_on_point
+
+PLUGIN = PluginSpec(id="walls", ..., api_version=3,
+                    on_activate=_on, on_deactivate=_off)
+```
+
+They run once per program, not per window: `on_activate` when the first
+window turns the plugin on (after its commands, tools and reactors are
+registered), `on_deactivate` when the last one turns it off (before they
+are removed). A failing `on_activate` leaves the plugin off; a failing
+`on_deactivate` is reported on the command line and the rest is removed
+all the same. Patching the core is still the last resort: `reactors`,
+`on_before`, `input_filters`, `on_paste` and `on_copy` cover most needs
+without it.
+
 ### What the context answers (level 2)
 
 A plugin never reads the window's private attributes: they change from one
@@ -430,7 +475,7 @@ release to the next. It asks the `PluginContext` instead.
 | `ctx.regen()` | REGEN in the background; `on_regen_done` hears when it is in view |
 | `with ctx.transaction(name):` | the commands executed inside are one undo step called `name`; if the block raises, they are undone and the error goes on |
 | `ctx.mark()` / `ctx.fold_since(mark, name)` / `ctx.undo_to(mark)` | the same by hand: where the history stands, fold what came after into one step, or take it all back with nothing left to redo |
-| `ctx.mark_owner(entities, key)` / `ctx.mark_derived(entities, key=None)` / `ctx.unmark_derived(entities)` | geometry the user edits only with its source, one undo step each (level 3, above) |
+| `ctx.mark_owner(entities, key, plugin_id=)` / `ctx.mark_derived(entities, key=None, plugin_id=)` / `ctx.unmark_derived(entities)` | geometry the user edits only with its source, one undo step each (level 3, above) |
 | `ctx.bar_control(plugin_id, id)` | a plugin's control beside the current layer or on the status bar, or None (level 3) |
 
 ## Contract levels (`api_version`)
@@ -446,7 +491,7 @@ written for level 1 keeps working on every later IngeCAD.
 |---|---|---|
 | 1 | 0.5 | the fields above up to `on_document_open`; `ctx.document`, `execute`, `start_tool`, `echo` |
 | 2 | 0.8 | `api_version`, `on_regen_done`, `on_selection_changed`, `grip_handlers`, `input_filters`, `on_before`, `on_double_click`, `reactors`, `properties_sections` with `Row`, `toolbars` with `ToolbarSpec`, `on_paste`, `on_copy`, `ToolbarItem.key`, the tool's `overlay`, `preview_entities`, `on_key`, `extra_osnaps`, `extra_osnaps_always`, `last_segment_direction`, `on_selection_step` and `suppress_selection_highlight`, and the context's `toolbar`, `run_command`, `active_layout`, `selection`, `select`, `pick_tolerance`, `redraw`, `regen`, `transaction`, `mark`, `fold_since`, `undo_to` |
-| 3 | next | `ai_tools` with `AiTool`, `bar_controls` with `BarControl`, and the context's `mark_owner`, `mark_derived`, `unmark_derived` (`core/derived.py`) and `bar_control` |
+| 3 | next | `ai_tools` with `AiTool`, `bar_controls` with `BarControl`, `on_activate`, `on_deactivate`, and the context's `mark_owner`, `mark_derived`, `unmark_derived` (`core/derived.py`) and `bar_control` |
 
 ## The rules a plugin lives by
 

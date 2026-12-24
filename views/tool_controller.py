@@ -682,6 +682,7 @@ class ToolController(QObject):
             self.window.new_document()
         if self.tool is not None:
             self.tool.on_cancel()
+        self._close_undo_step()
         if not self.selection:
             self._crossing_rects = []
         ctx = ToolContext(
@@ -696,6 +697,9 @@ class ToolController(QObject):
             undo_last=self.window._cmd_undo,
         )
         self.tool = ALL_TOOL_CLASSES[name](ctx)
+        if getattr(self.tool, "one_undo_step", False):
+            history = self.window.history
+            self._undo_step = (history, history.depth, name)
         self.tool.start()
         if self.tool is not None and self.tool.wants_selection:
             if self.selection:
@@ -1560,11 +1564,58 @@ class ToolController(QObject):
         # what its block references draw: a wall inside a block bounds a
         # room as well as a loose line ("No closed boundary found" inside
         # a block, a review video).
-        entities = []
-        for e in document.current_space():
-            entities.extend(xrefs.plain_entities(e, document))
-        return region_at_point(entities, point,
-                               window=self._visible_space_rect())
+        view = self._visible_space_rect()
+        sizes: dict = {}                  # block pieces' sizes, for this pick
+
+        def traced(window):
+            source = document.current_space()
+            if window is not None:
+                # only what touches the window can bound: the index says
+                # which objects do before a block reference is exploded
+                try:
+                    shown = set(self.index.crossing(window))
+                    source = [e for e in source if e.dxf.handle in shown]
+                except Exception:  # noqa: BLE001 -- the whole space
+                    source = document.current_space()
+            entities = []
+            for e in source:
+                entities.extend(xrefs.plain_entities(e, document) if window is None
+                                else xrefs.plain_entities_near(e, document, window, sizes))
+            return region_at_point(entities, point, window=window)
+
+        if view is None:
+            return traced(None)
+        # Close in first: a region closed inside a small window around the
+        # point is the one the whole view gives -- whatever could cut it or
+        # sit in it touches that window, and objects are taken whole -- so
+        # it is traced from a few objects instead of all those in view
+        # (every block of a 10 000-object plan exploded: 5 s per pick).
+        # A region reaching the window's edge widens it, up to the view.
+        vx0, vy0, vx1, vy1 = view
+        px, py = point
+        half = max(vx1 - vx0, vy1 - vy0) / 32.0
+        window = (px - half, py - half, px + half, py + half)
+        for _attempt in range(8):
+            window = (max(vx0, window[0]), max(vy0, window[1]),
+                      min(vx1, window[2]), min(vy1, window[3]))
+            if (window[0] <= vx0 and window[1] <= vy0
+                    and window[2] >= vx1 and window[3] >= vy1):
+                break                          # the whole view: trace it
+            region = traced(window)
+            if region is not None and _strictly_inside(region[0], window):
+                return region
+            if region is not None:
+                # More curves only split a face, never grow it: the region
+                # the whole view gives lies within this one's box, so the
+                # next window is that box (and a margin)
+                xs = [p[0] for p in region[0]]
+                ys = [p[1] for p in region[0]]
+                pad = max(max(xs) - min(xs), max(ys) - min(ys)) * 0.02 + 1e-9
+                window = (min(xs) - pad, min(ys) - pad, max(xs) + pad, max(ys) + pad)
+            else:
+                half *= 2.0
+                window = (px - half, py - half, px + half, py + half)
+        return traced(view)
 
     def _visible_space_rect(self):
         """The canvas in coordinates of the current space, or None headless."""
@@ -1636,7 +1687,24 @@ class ToolController(QObject):
         if answer != self.MACRO_PAUSE:
             self.window._on_command_submitted(answer)
 
+    #: (history, depth, name) while a command whose pieces make one undo
+    #: step (LINE) runs.
+    _undo_step = None
+
+    def _close_undo_step(self) -> None:
+        """The command that draws piece by piece ended: what it drew becomes
+        one undo step."""
+        step, self._undo_step = self._undo_step, None
+        if step is None:
+            return
+        from core.commands import DrawnTogether
+
+        history, depth, name = step
+        if history is self.window.history:
+            history.fold(depth, name, DrawnTogether)
+
     def _finish(self) -> None:
+        self._close_undo_step()
         self.tool = None
         self.macro = None
         forget = getattr(self.window.command_line, "forget_prompt", None)
@@ -2006,9 +2074,7 @@ class ToolController(QObject):
                 # a regen renders it right. One this app just created carries
                 # the block render() produced, and the overlay draws it.
                 self._regen_timer.start()
-            elif stamp is not None or (
-                    len(self._draw_commands()) + len(self._pending_render)
-                    > MERGE_THRESHOLD):
+            elif stamp is not None or self._overlay_is_heavy():
                 # overlay/stamps got heavy: fold them into the base scene
                 # after a quiet pause. Below the threshold no regen is ever
                 # scheduled — a couple of pastes on a big file must not
@@ -2122,12 +2188,23 @@ class ToolController(QObject):
             # a worker, but a pure-Python one holds the GIL, so the UI froze
             # 2.5 s after the edit, right as the user grabbed the next grip.
             # That was the "a veces se queda pegado" Marco reported.
-            if (len(self._draw_commands()) + len(self._pending_render)
-                    > MERGE_THRESHOLD):
+            if self._overlay_is_heavy():
                 self._merge_timer.start()
 
     def _run_deferred_regen(self) -> None:
-        self.window.regen_in_memory()
+        window = self.window
+        worker = getattr(window, "_regen_worker", None)
+        document = window.document
+        if (worker is not None and document is not None
+                and getattr(worker, "_document", None) is document
+                and getattr(worker, "_revision", None) == document.revision
+                and getattr(worker, "_layout", None) == window._active_layout):
+            # The regen in flight started on this very content: its scene
+            # folds the overlay in. Asking again threw it away and started
+            # over -- every undo on a cadastral sheet waited for two 5 s
+            # regens instead of one (release bench, 2026-12-21).
+            return
+        window.regen_in_memory()
 
     def _invalidate_geometry(self) -> None:
         if self.snap_engine is not None:
@@ -2228,9 +2305,12 @@ class ToolController(QObject):
             from PySide6.QtCore import QTimer
 
             QTimer.singleShot(0, self.window.regen_in_memory)
+        from core.commands import DrawnTogether
+
         patchable = self._KNOWN_MODIFY + (
             actions.AddEntityCommand, actions.PasteCommand,
-            actions.CopyEntitiesCommand, actions.SnapshotCommand)
+            actions.CopyEntitiesCommand, actions.SnapshotCommand,
+            DrawnTogether)
         if isinstance(command, patchable):
             # undo/redo of the everyday commands: patch the caches with the
             # restored state instead of a full modelspace rebuild (U is
@@ -2242,7 +2322,12 @@ class ToolController(QObject):
                 self.snap_engine.remove_handles(hide)
                 self.snap_engine.add_entities(alive)
             self._refresh_overlay()
-            self._merge_timer.start()
+            # the result is on screen (hide + overlay): fold it into the base
+            # scene only when the overlay got heavy, as after an edit. Every
+            # U used to schedule a full regen -- 3 s on a 10 000-object plan,
+            # GIL-bound, landing just as the user drew the next thing
+            if self._overlay_is_heavy():
+                self._merge_timer.start()
         else:
             self._invalidate_geometry()
             self._refresh_overlay()
@@ -2325,8 +2410,30 @@ class ToolController(QObject):
         return True
 
     def _draw_commands(self):
-        return [c for c in self.window.history._undo
-                if isinstance(c, actions.AddEntityCommand)]
+        """Every one-entity drawing step on the undo stack, those folded
+        into one step (LINE's segments, a script, a plugin's transaction, a
+        turn of the assistant) included: left out, what they drew vanished
+        from the screen with the next thing drawn."""
+        found = []
+
+        def collect(commands):
+            for command in commands:
+                if isinstance(command, actions.AddEntityCommand):
+                    found.append(command)
+                elif getattr(command, "folded", False):
+                    collect(command.commands)
+
+        collect(self.window.history._undo)
+        return found
+
+    def _overlay_is_heavy(self) -> bool:
+        """The overlay holds more than MERGE_THRESHOLD objects the base
+        scene does not show yet."""
+        drawn = sum(
+            1 for c in self._draw_commands()
+            if c.entity is not None and c.entity.is_alive
+            and c.entity.dxf.handle not in self._base_handles)
+        return drawn + len(self._pending_render) > MERGE_THRESHOLD
 
     @staticmethod
     def _command_entities(command) -> list:
@@ -2976,7 +3083,7 @@ class ToolController(QObject):
             self._note_point(point)
             final = self._modifier_take(point)
             if final is not None:
-                self.tool.on_point(final)
+                self._tool_point(final)
             self.changed.emit()
             return
         tangent_pick = getattr(self.tool, "on_tangent_pick", None)
@@ -3008,7 +3115,7 @@ class ToolController(QObject):
         snapped = self.snap_hit
         self.tool.last_snap = (snapped if snapped is not None
                                and (snapped.x, snapped.y) == tuple(point) else None)
-        self.tool.on_point(point)
+        self._tool_point(point)
         self.clear_tracking()          # AutoCAD releases the acquired points with the point
         # The step may have made a preview possible (the second origin of a
         # dimension): build it now, not on the next mouse move -- in between
@@ -3688,13 +3795,15 @@ class ToolController(QObject):
             return (self.snap_hit.x, self.snap_hit.y)
         self.track_hint = None
         frame = self.current_ucs()
+        grid = self.snap_frame()
         if self.snap_on:
             step = self.snap_spacing()
             if step:
-                # the snap grid is the UCS's, as the grid on screen is
-                ux, uy = frame.to_ucs(wx, wy)
-                wx, wy = frame.to_world(round(ux / step) * step,
-                                        round(uy / step) * step)
+                # the snap grid is the UCS's turned by SNAPANG, as the
+                # grid on screen is
+                ux, uy = grid.to_ucs(wx, wy)
+                wx, wy = grid.to_world(round(ux / step) * step,
+                                       round(uy / step) * step)
         ortho = self.ortho_on != self.shift_held
         if ortho and self.tool is not None and not self.tool.ortho_applies():
             ortho = False
@@ -3706,8 +3815,8 @@ class ToolController(QObject):
                 self.track_hint = ((source[0], source[1]), point, label)
                 return point
         if anchor is not None and ortho:
-            # along the UCS's X or Y through the anchor
-            c, s = math.cos(frame.angle), math.sin(frame.angle)
+            # along the UCS's X or Y (turned by SNAPANG) through the anchor
+            c, s = math.cos(grid.angle), math.sin(grid.angle)
             dx, dy = wx - anchor[0], wy - anchor[1]
             along_x, along_y = dx * c + dy * s, -dx * s + dy * c
             if abs(along_x) >= abs(along_y):
@@ -3834,7 +3943,13 @@ class ToolController(QObject):
             if modifier is not None:
                 self.start_point_modifier(modifier)
                 return True
-        if self.tool.on_option(stripped):
+        try:
+            consumed = self.tool.on_option(stripped)
+        except Exception as exc:          # noqa: BLE001 - a plugin's tool
+            self.window.command_line.echo(f"{type(exc).__name__}: {exc}")
+            self.changed.emit()
+            return True                    # answered: never read again as a point
+        if consumed:
             self._preview_now()        # a Text/Angle/Horizontal option changes the picture
             self.changed.emit()
             return True
@@ -3900,11 +4015,11 @@ class ToolController(QObject):
             if final is None:
                 self.changed.emit()
                 return True
-            self.tool.on_point(final)
+            self._tool_point(final)
             self.changed.emit()
             return True
         self.tool.last_snap = None       # a typed point is tied to nothing
-        self.tool.on_point((point.x, point.y))
+        self._tool_point((point.x, point.y))
         self.changed.emit()
         return True
 
@@ -3944,7 +4059,20 @@ class ToolController(QObject):
     def preview_segments(self):
         if self.tool is None or self._cursor is None:
             return []
-        return self.tool.preview_segments(self.resolved_point(*self._cursor))
+        try:
+            return self.tool.preview_segments(self.resolved_point(*self._cursor))
+        except Exception:                   # noqa: BLE001 - a plugin's tool
+            # called from paintEvent: a raise there would fail every repaint
+            return []
+
+    def _tool_point(self, point) -> None:
+        """Give the running tool a point. A plugin's tool that raises is
+        reported on the command line, as its keys and selection steps are,
+        instead of escaping into the Qt event handler half-way through."""
+        try:
+            self.tool.on_point(point)
+        except Exception as exc:          # noqa: BLE001 - a plugin's tool
+            self.window.command_line.echo(f"{type(exc).__name__}: {exc}")
 
     def tool_overlay(self) -> dict:
         """The running tool's :meth:`Tool.overlay` at the cursor."""
@@ -4153,6 +4281,25 @@ class ToolController(QObject):
         from core import ucs
 
         return ucs.current(self.window.document)
+
+    def snap_frame(self):
+        """The current UCS turned by SNAPANG: what the snap grid, the grid
+        on screen and ORTHO follow. Without a SNAPANG it is the UCS.
+        SNAPANG is the model's (its *Active viewport): a sheet and the block
+        editor keep the world, as the UCS does there."""
+        from core import drafting, ucs
+
+        frame = self.current_ucs()
+        document = getattr(self.window, "document", None)
+        if not ucs._in_model(document):
+            return frame
+        try:
+            turn = drafting.snap_angle(document.doc)
+        except Exception:
+            turn = 0.0
+        if not turn:
+            return frame
+        return ucs.Ucs(frame.ox, frame.oy, frame.angle + math.radians(turn))
 
     def anchor_point(self):
         """The point ORTHO, POLAR, tracking and PERpendicular measure from:
@@ -4472,3 +4619,13 @@ class ToolController(QObject):
         if traced:
             segs = np.vstack([segs.reshape(-1, 4), np.asarray(traced, float)])
         return segs, circles, boxes
+
+
+def _strictly_inside(polygon, window) -> bool:
+    """Every vertex of ``polygon`` clear of ``window``'s edges (a margin of
+    a thousandth of its size): a region that touches an edge may go on
+    beyond it."""
+    x0, y0, x1, y1 = window
+    margin = max(x1 - x0, y1 - y0) * 1e-3
+    return all(x0 + margin < x < x1 - margin and y0 + margin < y < y1 - margin
+               for x, y in polygon)

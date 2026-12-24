@@ -552,7 +552,11 @@ def fingerprint(e):
     elif t in ("SOLID", "3DFACE"):
         g = (_rp(d.vtx0), _rp(d.vtx1), _rp(d.vtx2), _rp(d.vtx3))
     elif t == "SPLINE":
-        g = (d.degree, e.closed, len(e.control_points), len(e.fit_points))
+        # LibreDWG 0.15 adds the cubic control points computed from the fit
+        # points, as ODA does: the fit points are what must survive
+        g = (e.closed, tuple(_rp(p) for p in e.fit_points)) \
+            if len(e.fit_points) else \
+            (d.degree, e.closed, tuple(_rp(p) for p in e.control_points))
     elif t == "HATCH":
         g = (d.pattern_name.upper(), d.solid_fill, len(e.paths))
     elif t in ("INSERT", "MINSERT"):

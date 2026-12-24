@@ -196,3 +196,24 @@ def test_mcp_lists_the_open_windows_plugin_tools(win, bridge_env):
     assert len(win.document.modelspace().query("LINE")) == 2
     server.client.close()
     win._on_command_submitted("MCPSTOP")
+
+
+def test_a_failing_plugin_tool_answers_with_an_error_instead_of_hanging(win):
+    """#151 review: a KeyError, a list for a dict, or something JSON cannot
+    carry left the assistant's turn and the MCP client waiting forever."""
+    def broken(ctx):
+        raise KeyError("wall")
+
+    spec = PluginSpec(id=PLUGIN, name="Sample", api_version=3, ai_tools=(
+        AiTool("muestra_broken", "Raises.", broken),
+        AiTool("muestra_list", "Returns a list.", lambda ctx: [1, 2]),
+        AiTool("muestra_object", "Returns an object.", lambda ctx: {"x": object()}),
+        AiTool("muestra_asks", "Its question raises.", lambda ctx: {},
+               confirm_text=lambda ctx, args: 1 / 0),
+    ))
+    assert _activate(win, spec)
+    for name, says in (("muestra_broken", "KeyError"), ("muestra_list", "list"),
+                       ("muestra_object", "JSON"), ("muestra_asks", "ZeroDivision")):
+        answer = ai.call(win, name, {}, confirm=lambda q: True)
+        assert says in answer["error"], (name, answer)
+        assert answer["revision"] == win.document.revision

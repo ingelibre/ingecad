@@ -230,12 +230,21 @@ class Document:
         :meth:`saved_to` once it has succeeded."""
         path = Path(path)
         if path.suffix.lower() != ".dwg":
-            if self.dxf_2000:
-                from core.encoding import write_dxf_2000
+            from core.safe_save import replacing
 
-                write_dxf_2000(self.doc, path)
-            else:
-                self.doc.saveas(path)
+            keep = self.doc.filename
+            try:
+                with replacing(path) as staged:
+                    if self.dxf_2000:
+                        from core.encoding import write_dxf_2000
+
+                        write_dxf_2000(self.doc, staged)
+                    else:
+                        self.doc.saveas(staged)
+            except BaseException:
+                self.doc.filename = keep
+                raise
+            self.doc.filename = str(path)      # not the staged name
             return lambda: ("dxf", [])
         import shutil
 

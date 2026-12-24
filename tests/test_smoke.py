@@ -533,7 +533,8 @@ def test_ctrl_z_and_ctrl_y_really_undo_and_redo(qapp):
         qapp.processEvents()
         QTest.keySequence(win, QKeySequence(QKeySequence.Undo))
         qapp.processEvents()
-        assert count() == 1, "Ctrl+Z did not undo"
+        # the whole LINE, both segments, as classic CAD's U
+        assert count() == 0, "Ctrl+Z did not undo"
 
         QTest.keySequence(win, QKeySequence("Ctrl+Y"))
         qapp.processEvents()

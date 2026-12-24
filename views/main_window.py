@@ -1059,7 +1059,8 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
     def _cmd_drafting_var(self, name: str, *args) -> Prompt | None:
         """The Drafting Settings variables, typed: POLARANG (degrees),
         POLARADDANG (angles separated by ;), POLARMODE (bits), GRIDUNIT,
-        SNAPUNIT (0 = follow the grid on screen) and GRIDMAJOR."""
+        SNAPUNIT (0 = follow the grid on screen), GRIDMAJOR and SNAPANG
+        (degrees from the UCS's X axis)."""
         from core import drafting
 
         drawing = self.document.doc if self.document is not None else None
@@ -1070,6 +1071,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
             "GRIDUNIT": drafting.grid_unit(drawing) if drawing is not None else 0,
             "SNAPUNIT": drafting.snap_unit(drawing) if drawing is not None else 0,
             "GRIDMAJOR": drafting.grid_major(drawing) if drawing is not None else 5,
+            "SNAPANG": f"{drafting.snap_angle(drawing):g}" if drawing is not None else 0,
         }[name]
         text = str(args[0]).strip() if args and str(args[0]).strip() else ""
         if not text:
@@ -1099,6 +1101,18 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
                 return
             if self.document is not None:
                 self.history.execute(drafting.SetGridCommand(major=value))
+        elif name == "SNAPANG":
+            try:
+                value = float(text.replace(",", "."))
+            except ValueError:
+                value = math.nan
+            if not math.isfinite(value):
+                self.command_line.echo(tr("Requires a numeric value."))
+                return
+            value %= 360.0
+            if self.document is not None:
+                self.history.execute(drafting.SetGridCommand(angle=value))
+            value = f"{value:g}"
         else:
             try:
                 value = float(text.replace(",", "."))
@@ -1282,15 +1296,18 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         path = Path(path)
         if path.suffix.lower() != ".dxf":
             path = path.with_suffix(".dxf")
+        from core.safe_save import replacing
+
         doc = self.document.doc
         keep = doc.filename
         try:
-            if r2000:
-                from core.encoding import write_dxf_2000
+            with replacing(path) as staged:
+                if r2000:
+                    from core.encoding import write_dxf_2000
 
-                write_dxf_2000(doc, path)
-            else:
-                doc.saveas(path)
+                    write_dxf_2000(doc, staged)
+                else:
+                    doc.saveas(staged)
         except Exception as exc:          # noqa: BLE001 - reported, not raised
             self.command_line.echo(
                 tr("Cannot export {name}: {error}", name=path.name, error=str(exc)))
@@ -2319,6 +2336,8 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
             lambda: self.tools.tool is not None
             and self.tools.tool.wants_raw_text())
         self.command_line.input.tab_handler = self._on_tab
+        self.command_line.input.completion_check = (
+            lambda: self.tools.tool is None)
         # F2: the classic expanded text window (command history).
         from PySide6.QtGui import QShortcut
         QShortcut(QKeySequence("F2"), self, self._toggle_text_window)
@@ -4694,7 +4713,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         d.register("DSETTINGS", lambda *a: self._drafting_settings(0))
         d.register("OSNAP", lambda *a: self._osnap_settings())
         for var in ("POLARANG", "POLARADDANG", "POLARMODE",
-                    "GRIDUNIT", "SNAPUNIT", "GRIDMAJOR"):
+                    "GRIDUNIT", "SNAPUNIT", "GRIDMAJOR", "SNAPANG"):
             d.register(var, lambda *a, v=var: self._cmd_drafting_var(v, *a))
         for var in ("CENTEREXE", "CENTERLTYPE", "CENTERCROSSSIZE",
                     "CENTERCROSSGAP", "CENTERLAYER", "CENTERMARKEXE"):
@@ -7153,6 +7172,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         if self._save_worker is not None:
             return False           # one save at a time (input is held meanwhile)
         self._autosave_gate()      # never write while the .sv$ is being made
+        replaced = path.exists()
         previous = self.document.dxf_2000
         if dxf_2000 is not None:
             self.document.dxf_2000 = dxf_2000
@@ -7160,13 +7180,20 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
             engine, warnings = self._save_off_the_ui_thread(path, version)
         except Exception as exc:
             self.document.dxf_2000 = previous
-            QMessageBox.warning(
-                self,
-                tr("Save Drawing"),
-                tr("Cannot save {name}: {error}", name=path.name, error=str(exc)),
-            )
+            from core.safe_save import FileInUse
+
+            if isinstance(exc, FileInUse):
+                text = tr("Cannot save {name}: the file is open in another "
+                          "program, or you may not write to it. Close it "
+                          "there and save again, or save with another name. "
+                          "The file on disk was not changed.", name=path.name)
+            else:
+                text = tr("Cannot save {name}: {error}", name=path.name,
+                          error=str(exc))
+            QMessageBox.warning(self, tr("Save Drawing"), text)
             return False
         self.document.saved_to(path)
+        self._refresh_file_tabs()            # Save As names the tab too
         from core import recent as recent_mod
 
         recent_mod.add(path)
@@ -7187,6 +7214,13 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         # check out, tell the user up front (non-blocking) and offer DXF, which
         # is always exact. Never leave a possibly-bad DWG shipped silently.
         if warnings:
+            from core.safe_save import backup_path
+
+            backup = backup_path(path)
+            if replaced and backup.exists():
+                warnings = [*warnings, tr(
+                    "the version before this save is kept in {name}",
+                    name=backup.name)]
             detail = "\n".join(f"• {w}" for w in warnings)
             QMessageBox.warning(
                 self,

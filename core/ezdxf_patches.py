@@ -28,6 +28,7 @@ def apply() -> None:
     _patch_exact_family_fonts()
     _patch_bold_italic_font_matching()
     _patch_metric_compatible_fonts()
+    _patch_mtext_measuring_font()
     _patch_annotative_dimension_scales()
     _patch_lwpolyline_get_points()
     _patch_polyline_widths_non_uniform()
@@ -53,6 +54,8 @@ def apply() -> None:
     _patch_dms_angular_text()
     _patch_linetype_dots()
     _patch_caret_decode()
+    _patch_clipping_node_cycles()
+    _patch_concave_clip_away_from_the_edge()
 
 
 def dms_text(degrees: float, dimadec: int, dimdsep: str = ".",
@@ -87,6 +90,110 @@ def dms_text(degrees: float, dimadec: int, dimdsep: str = ".",
         if digits:
             text += (dimdsep or ".") + digits
     return f"{sign}{d}°{m}'{text}\""
+
+
+def _unlink_gh_polygon(polygon) -> None:
+    """Cut the links of a Greiner-Hormann polygon's nodes so plain
+    reference counting frees them."""
+    node = polygon.first
+    polygon.first = None
+    while node is not None:
+        following = node.next
+        node.next = node.prev = node.neighbor = None
+        node = following
+
+
+def _patch_clipping_node_cycles() -> None:
+    """Clipping polygons leave no garbage for the cycle collector.
+
+    ezdxf clips each primitive drawn inside a clipped block reference with
+    a Greiner-Hormann pass whose vertex nodes form a ring (``next``,
+    ``prev``, ``neighbor``), and drops the ring afterwards: only the cycle
+    collector frees it. A regen of a 250-object cadastral plan left 680 000
+    such nodes, and the collection after it froze the window 1.5 s after
+    every undo (release bench, 2026-12-21). Unlinked here, they are freed
+    the moment the clip returns.
+    """
+    from ezdxf.math import clipping
+
+    original = clipping.clip_arbitrary_polygons
+    if getattr(original, "_ingecad_patch", False):
+        return
+    GHPolygon = clipping.GHPolygon
+
+    def clip_arbitrary_polygons(clipper, subject):
+        gh_clipper = GHPolygon.from_vec2(clipper)
+        gh_subject = GHPolygon.from_vec2(subject)
+        try:
+            return gh_clipper.intersection(gh_subject)
+        finally:
+            _unlink_gh_polygon(gh_clipper)
+            _unlink_gh_polygon(gh_subject)
+
+    clip_arbitrary_polygons._ingecad_patch = True
+    clipping.clip_arbitrary_polygons = clip_arbitrary_polygons
+
+
+def _patch_concave_clip_away_from_the_edge() -> None:
+    """A polygon the clipping edge does not come near is kept or dropped
+    whole, without the Greiner-Hormann pass.
+
+    A sheet whose viewport has a polygonal clip boundary clips every glyph
+    of the model's text against it: a cadastral plan with 2200 MTEXT took
+    7.5 s to draw its sheet, 6.7 s of it clipping, though nearly every
+    glyph lies well inside. When no edge of the clipping polygon reaches
+    the polygon's box, the box is all inside or all outside, and one vertex
+    says which -- what the full pass returns for it too: the vertices
+    unchanged, or nothing. Only the plain concave clipper (the inverted
+    one carries a bridge edge) takes the shortcut.
+    """
+    import numpy as np
+    from ezdxf.math import clipping
+
+    cls = clipping.ConcaveClippingPolygon2d
+    original = cls.clip_polygon
+    if getattr(original, "_ingecad_patch", False):
+        return
+
+    def _edges(self):
+        edges = self.__dict__.get("_ingecad_edges")
+        if edges is None:
+            pts = np.array([(v.x, v.y) for v in self._clipping_polygon], float)
+            nxt = np.roll(pts, -1, axis=0)
+            edges = (np.minimum(pts[:, 0], nxt[:, 0]),
+                     np.maximum(pts[:, 0], nxt[:, 0]),
+                     np.minimum(pts[:, 1], nxt[:, 1]),
+                     np.maximum(pts[:, 1], nxt[:, 1]))
+            self._ingecad_edges = edges
+        return edges
+
+    def clip_polygon(self, polygon):
+        if type(self) is not cls:
+            return original(self, polygon)
+        given = list(polygon)
+        vertices = list(given)
+        abs_tol = self.abs_tol
+        if len(vertices) > 1:
+            if vertices[0].isclose(vertices[-1], abs_tol=abs_tol):
+                vertices.pop()
+        if len(vertices) < 3:
+            return tuple()
+        box = clipping.BoundingBox2d(vertices)
+        if not self._bbox.has_intersection(box):
+            return tuple()
+        x0, x1, y0, y1 = _edges(self)
+        margin = abs_tol * 10.0
+        near = ((x1 >= box.extmin.x - margin) & (x0 <= box.extmax.x + margin)
+                & (y1 >= box.extmin.y - margin) & (y0 <= box.extmax.y + margin))
+        if near.any():
+            return original(self, given)
+        inside = clipping.is_point_in_polygon_2d(
+            vertices[0], self._clipping_polygon, abs_tol=abs_tol) >= 0
+        return (vertices,) if inside else tuple()
+
+    clip_polygon._ingecad_patch = True
+    clip_polygon._ingecad_original = original
+    cls.clip_polygon = clip_polygon
 
 
 def _patch_dms_angular_text() -> None:
@@ -1461,6 +1568,43 @@ def _patch_metric_compatible_fonts() -> None:
 
         text_size._ingecad_patch = True
         _text_size.text_size = text_size
+
+
+def _patch_mtext_measuring_font() -> None:
+    """A formatted MTEXT is laid out with the font it is drawn with.
+
+    ezdxf's layout engine looked the font up by another road than the text
+    renderer: without Arial installed every font was measured as an unscaled
+    Liberation Sans (4 % too wide), and Arial Narrow as Arial even with both
+    installed. Words stood apart, lines broke early, and the selection
+    rectangle, laid out by the same engine, ran past the text.
+    """
+    from ezdxf.fonts import fonts as _fonts
+    from ezdxf.render.abstract_mtext_renderer import AbstractMTextRenderer
+
+    original = AbstractMTextRenderer.get_font
+    if getattr(original, "_ingecad_patch", False):
+        return
+
+    def get_font(self, ctx):
+        face = ctx.font_face
+        key = (face, ctx.cap_height, ctx.width_factor)
+        font = self._font_cache.get(key)
+        if font is None:
+            name = face.filename
+            if not name and face.family:
+                # UnifiedTextRenderer.get_font's own question
+                found = _fonts.find_best_match(
+                    family=face.family, weight=700 if face.is_bold else 400,
+                    italic=face.is_italic)
+                name = found.filename if found is not None else None
+            font = (_fonts.make_font(name, ctx.cap_height, ctx.width_factor)
+                    if name else original(self, ctx))
+            self._font_cache[key] = font
+        return font
+
+    get_font._ingecad_patch = True
+    AbstractMTextRenderer.get_font = get_font
 
 
 def _twin_factor(text) -> float:

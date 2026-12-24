@@ -106,3 +106,21 @@ def test_a_new_drawings_standard_style_is_arial(tmp_path):
     document.doc.saveas(tmp_path / "new.dxf")
     again = ezdxf.readfile(tmp_path / "new.dxf").styles.get("Standard")
     assert again.dxf.font == "arial.ttf"
+
+
+@pytest.mark.parametrize("family", ["Arial", "Arial Narrow",
+                                    "Times New Roman", "Courier New"])
+@pytest.mark.parametrize("weight, style", [(400, "Regular"), (700, "Bold")])
+def test_a_formatted_mtext_is_measured_with_the_font_it_is_drawn_with(
+        no_microsoft_fonts, family, weight, style):
+    from ezdxf.addons.drawing.unified_text_renderer import UnifiedTextRenderer
+    from ezdxf.fonts import fonts
+    from ezdxf.tools.text_size import MTextSizeDetector
+    from ezdxf.tools.text import MTextContext
+
+    ctx = MTextContext()
+    ctx.cap_height = 2.5
+    ctx.font_face = fonts.FontFace(family=family, style=style, weight=weight)
+    drawn = UnifiedTextRenderer().get_text_line_width(TEXT, ctx.font_face, 2.5)
+    measured = MTextSizeDetector().get_font(ctx).text_width(TEXT)
+    assert measured == pytest.approx(drawn, rel=1e-6)

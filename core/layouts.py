@@ -705,6 +705,18 @@ def _drop_surplus_main_viewports(layout) -> bool:
     return True
 
 
+def _numbered_by_a_reader(viewports) -> bool:
+    """Do the viewports carry no numbers of their own? A DWG does not store
+    them: LibreDWG up to 0.14 left them all 0, and 0.15 numbers them 1..N
+    in file order as ODA does -- which makes the first window the sheet's
+    main viewport, unless it is told apart by its view (it shows the model,
+    not the paper)."""
+    numbers = [(int(vp.dxf.get("status", 0) or 0), int(vp.dxf.get("id", 0) or 0))
+               for vp in viewports]
+    return (all(pair == (0, 0) for pair in numbers)
+            or numbers == [(n, n) for n in range(1, len(viewports) + 1)])
+
+
 def repair_viewports(doc) -> None:
     """Every repair a freshly opened drawing's sheets need, in the one order
     that works: a missing main viewport can only be told once the numbers a
@@ -717,8 +729,8 @@ def repair_viewports(doc) -> None:
         _drop_surplus_main_viewports(layout)
         viewports = [e for e in layout if e.dxftype() == "VIEWPORT"]
         if (viewports and not layout.dxf_layout.dxf.get("viewport_handle")
-                and not any(vp.dxf.get("status", 0) or vp.dxf.get("id", 0)
-                            or _is_paper_view(vp) for vp in viewports)):
+                and not any(_is_paper_view(vp) for vp in viewports)
+                and _numbered_by_a_reader(viewports)):
             # unnumbered and with no main viewport at all (a DWG of IngeCAD
             # before 0.6.7): the first one is a window, not the paper view
             ensure_main_viewport(layout)

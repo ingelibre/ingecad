@@ -65,6 +65,10 @@ def _parse_number(text: str):
 
 
 class LineTool(Tool):
+    #: Its segments are one undo step once LINE ends (classic CAD's U);
+    #: while it runs, its Undo option takes back one segment at a time.
+    one_undo_step = True
+
     def last_segment_direction(self):
         """Direction (deg) of the segment drawn last, None before one."""
         if len(self._points) >= 2:
@@ -218,6 +222,52 @@ class LineTool(Tool):
         return [(self._points[-1], cursor)]
 
 
+def _polyline_piece_at(entity, point: Point):
+    """The segment of a 2D polyline nearest ``point``, as a tangent object:
+    ``("line", a, b)`` for a straight one, ``("circle", centre, r)`` for an
+    arc one -- as classic CAD's Ttr takes a polyline's segments. None for a
+    3D polyline or a mesh."""
+    if entity.dxftype() == "POLYLINE" and (
+            entity.is_3d_polyline or entity.is_poly_face_mesh
+            or entity.is_polygon_mesh):
+        return None
+    from ezdxf import path as ezpath
+
+    best, best_d = None, math.inf
+    try:
+        pieces = list(entity.virtual_entities())
+    except Exception:  # noqa: BLE001 -- a damaged polyline answers nothing
+        return None
+    for piece in pieces:
+        kind = piece.dxftype()
+        if kind not in ("LINE", "ARC"):
+            continue
+        try:
+            pts = [(v.x, v.y) for v in
+                   ezpath.make_path(piece).flattening(0.01, segments=16)]
+        except Exception:  # noqa: BLE001
+            continue
+        d = min((_segment_distance(point, a, b)
+                 for a, b in zip(pts, pts[1:])), default=math.inf)
+        if d < best_d:
+            best, best_d = piece, d
+    if best is None:
+        return None
+    if best.dxftype() == "LINE":
+        s, e = best.dxf.start, best.dxf.end
+        return ("line", (s.x, s.y), (e.x, e.y))
+    cx, cy, r = ocs.circle_wcs(best)
+    return ("circle", (cx, cy), r)
+
+
+def _segment_distance(p: Point, a, b) -> float:
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    span = dx * dx + dy * dy
+    t = 0.0 if span == 0 else max(0.0, min(1.0, (
+        (p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / span))
+    return math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy))
+
+
 class CircleTool(Tool):
     # AutoCAD's CIRCLERAD: the last radius used, session-only. None = no
     # default shown in the prompt.
@@ -331,6 +381,10 @@ class CircleTool(Tool):
         if kind in ("CIRCLE", "ARC"):
             cx, cy, r = ocs.circle_wcs(entity)
             return ("circle", (cx, cy), r)
+        if kind in ("LWPOLYLINE", "POLYLINE"):
+            piece = _polyline_piece_at(entity, point)
+            if piece is not None:
+                return piece
         self.ctx.echo(tr("Tangent picks support lines, circles and arcs."))
         return None
 
@@ -1282,6 +1336,9 @@ class MTextTool(Tool):
         self.name = "MTEXT"
         self._first = None
         self.prompt("MTEXT Specify first corner:")
+
+    def ortho_applies(self) -> bool:
+        return self._first is None      # the opposite corner is free
 
     def on_point(self, point: Point) -> None:
         if self._first is None:

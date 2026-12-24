@@ -57,7 +57,12 @@ def _red_axis_angle(viewport) -> float:
         rows = np.frombuffer(img.constBits(), np.uint8).reshape(
             img.height(), img.bytesPerLine())[:, :img.width() * 3]
         pixels = rows.reshape(img.height(), img.width(), 3).astype(int)
-        ys, xs = np.nonzero(np.all(np.abs(pixels - AXIS_X) <= 8, axis=2))
+        # reddish, not AXIS_X exactly: with line smoothing on (MSAA, the
+        # default for users) the one-pixel axis is blended with the
+        # background and hardly a pixel keeps its exact colour -- the CI
+        # found 175 of them once the files were dealt anew
+        r, g, b = pixels[..., 0], pixels[..., 1], pixels[..., 2]
+        ys, xs = np.nonzero(r - np.maximum(g, b) >= 20)
         if len(xs) > 200:
             break
         QTest.qWait(40)

@@ -853,6 +853,42 @@ class TolerantFrontend(Frontend):
             (self._anno_scale, self._anno_show_all,
              self._anno_sheet_show_all) = saved
 
+    #: Layers the viewport being drawn freezes for itself (lower case)
+    _vp_frozen: frozenset = frozenset()
+    #: id(drawing) -> the names of its frozen layers (lower case)
+    _frozen_names: Optional[dict] = None
+
+    def _on_frozen_layer(self, entity, layer: str) -> bool:
+        """A block reference on a frozen layer hides ALL of the block,
+        whatever layers its pieces and attributes are on (#182). ezdxf
+        gives the layer no effect on it, which is right only for a layer
+        that is OFF: there the pieces on other layers stay visible."""
+        layer = layer.lower()
+        if layer in self._vp_frozen:
+            return True
+        doc = entity.doc
+        if doc is None:
+            return False
+        if self._frozen_names is None:
+            self._frozen_names = {}
+        names = self._frozen_names.get(id(doc))
+        if names is None:
+            names = self._frozen_names[id(doc)] = frozenset(
+                x.dxf.name.lower() for x in doc.layers if x.is_frozen())
+        return layer in names
+
+    def draw_entities_callback(self, ctx, entities) -> None:
+        """The model seen through a viewport, in THAT viewport's context.
+
+        ezdxf resolves the model's own entities with ``ctx`` but the
+        content of a block with the sheet's: a layer frozen, or given
+        another colour, in one viewport kept its look inside every block."""
+        saved, self.ctx = self.ctx, ctx
+        try:
+            super().draw_entities_callback(ctx, entities)
+        finally:
+            self.ctx = saved
+
     def draw_viewport(self, vp) -> None:
         """Draw one viewport, skipping the model it does not show.
 
@@ -891,6 +927,9 @@ class TolerantFrontend(Frontend):
         self._anno_show_all = self._anno_sheet_show_all
         inside = self._in_viewport
         self._in_viewport = True
+        frozen = self._vp_frozen
+        self._vp_frozen = frozenset(
+            str(name).lower() for name in (vp.frozen_layers or ()))
         # Linetypes in a viewport the way AutoCAD scales them (PSLTSCALE;
         # see viewport_ltscale_factor). The viewport's render context is
         # copied from this one, so set it here and put it back after.
@@ -902,6 +941,7 @@ class TolerantFrontend(Frontend):
             self._vp_rect = previous
             self._anno_scale, self._anno_show_all = saved
             self._in_viewport = inside
+            self._vp_frozen = frozen
             self.ctx.linetype_scale = saved_ltscale
 
     def _skip_share_check(self, entity) -> bool:
@@ -1152,6 +1192,9 @@ class TolerantFrontend(Frontend):
                     return
             elif not self._draws_paper and entity.dxftype() != "VIEWPORT":
                 return
+        if (entity.dxftype() == "INSERT"
+                and self._on_frozen_layer(entity, properties.layer)):
+            return
         substituted = False
         if entity.dxf.hasattr("handle"):
             from core import annotative
