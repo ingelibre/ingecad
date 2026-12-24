@@ -415,3 +415,32 @@ def test_every_token_named_in_the_views_exists():
         text = path.read_text(encoding="utf-8")
         for token in sheet.findall(text) + call.findall(text):
             assert token in known, (path.name, token)
+
+
+def test_a_change_leaves_no_table_item_behind(themes, qapp):
+    """The Python object of a header item Qt made survives its table as a
+    dangling pointer: seen as a crash, and as a widget that came back from
+    allWidgets() as a QTableWidgetItem."""
+    import shiboken6
+    from PySide6.QtCore import QEvent
+    from views.main_window import MainWindow
+
+    def items() -> int:
+        return sum(type(w).__name__ == "QTableWidgetItem"
+                   for w in shiboken6.getAllValidWrappers())
+
+    before = items()
+    for _ in range(3):
+        win = MainWindow()
+        win.new_document("mm")
+        win.show()
+        themes.choose(theme.LIGHT)
+        themes.choose(theme.DARK)
+        win.document.dirty = False
+        win.close()
+        qapp.sendPostedEvents(None, QEvent.DeferredDelete)
+        qapp.processEvents()
+        if shiboken6.isValid(win):
+            shiboken6.delete(win)
+        del win
+    assert items() <= before

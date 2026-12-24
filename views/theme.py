@@ -448,11 +448,17 @@ def _redress(app) -> None:
                 if icon is not None:
                     widget.setItemIcon(i, icon)
         elif isinstance(widget, QTableWidget):
+            # through the model, never horizontalHeaderItem(): the Python
+            # object of an item Qt made outlives its table and still passes
+            # for valid, and the next widget born at that address comes back
+            # from allWidgets() as a QTableWidgetItem -- or crashes
+            model = widget.model()
             for i in range(widget.columnCount()):
-                item = widget.horizontalHeaderItem(i)
-                icon = _icon_again(item.icon()) if item is not None else None
+                shown = model.headerData(i, Qt.Horizontal, Qt.DecorationRole)
+                icon = _icon_again(shown) if isinstance(shown, QIcon) else None
                 if icon is not None:
-                    item.setIcon(icon)
+                    model.setHeaderData(i, Qt.Horizontal, icon,
+                                        Qt.DecorationRole)
         if callable(getattr(type(widget), "theme_changed", None)):
             hooks.append(widget)
     for action in actions.values():
