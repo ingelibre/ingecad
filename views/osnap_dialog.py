@@ -135,6 +135,12 @@ class OsnapModesPanel(QWidget):
             if box.isEnabled():
                 box.setChecked(state)
 
+    def set_state(self, modes, enabled: bool) -> None:
+        for key, box in self._boxes.items():
+            if box.isEnabled():
+                box.setChecked(key in modes)
+        self.enabled.setChecked(bool(enabled))
+
     def modes(self) -> set:
         return {key for key, box in self._boxes.items()
                 if box.isEnabled() and box.isChecked()}

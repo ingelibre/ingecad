@@ -1234,7 +1234,9 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         """OPTIONS: the program settings (p. 1314)."""
         from views.options_dialog import OptionsDialog
 
-        OptionsDialog(self).exec()
+        dialog = OptionsDialog(self)
+        dialog.exec()
+        dialog.deleteLater()        # not one more hidden window each time
 
     def _draworder(self, mode: str) -> None:
         """Tools > Draw Order and the shortcut menu: act on the selection, or

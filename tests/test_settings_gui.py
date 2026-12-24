@@ -369,10 +369,10 @@ def test_options_dialog_persists_what_it_offers(qapp, clean_settings):
     try:
         win.new_document("mm")
         dlg = OptionsDialog(win)
-        # the six core tabs first; a bundled plugin's page (Terrain) after them
-        assert [dlg.tabs.tabText(i) for i in range(dlg.tabs.count())][:6] == [
-            "Files", "Open and Save", "Display", "Drafting",
-            "User Preferences", "Selection"]
+        # the core pages first; a bundled plugin's page (Terrain) after them
+        assert dlg.page_names()[:8] == [
+            "Interface", "Files", "Open and Save", "Display", "Drafting",
+            "User Preferences", "Selection", "AI Assistant"]
 
         # the Files tab offers every unit and a drawing file, and shows the
         # current one; applying it is left alone (see above)

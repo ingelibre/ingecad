@@ -526,7 +526,6 @@
   "Current active settings: Color Layer Ltype Ltscale Lineweight Thickness": "Parámetros activos: Color Capa TipoLínea EscalaTL Grosor Espesor",
   "Current dimension style": "Estilo de cota actual",
   "Current dimension style: {name}": "Estilo de cota actual: {name}",
-  "Current drawing: {name}": "Dibujo actual: {name}",
   "Current hatch pattern:  {name}": "Patrón de sombreado actual:  {name}",
   "Current layer": "Capa actual",
   "Current layer: \"{name}\"": "Capa actual: \"{name}\"",
@@ -2351,6 +2350,15 @@
   "Light grey": "Gris claro",
   "Accent color:": "Color de acento:",
   "The second color of the icons, and the outline of what is on.": "El segundo color de los iconos y el borde de lo que está activo.",
+  "Interface": "Interfaz",
+  "No setting matches this search.": "Ninguna opción coincide con la búsqueda.",
+  "Background:": "Fondo:",
+  "Search settings...": "Buscar opciones...",
+  "Startup": "Inicio",
+  "New drawings": "Dibujos nuevos",
+  "Pickbox": "Cuadro de designación",
+  "Restart IngeCAD to apply this change.": "Reinicie IngeCAD para aplicar este cambio.",
+  "Puts the settings of this window back to how IngeCAD comes. The language, the window colors, the AI assistant and the plugins' pages stay as they are.": "Devuelve las opciones de esta ventana a como viene IngeCAD. El idioma, los colores de la ventana, el asistente de IA y las páginas de los complementos no cambian.",
   "Interface theme:": "Tema de la interfaz:",
   "The colors of menus, toolbars, panels and dialogs. The drawing area keeps its own background: Colors...": "Los colores de menús, barras, paneles y diálogos. El área de dibujo mantiene su propio fondo: Colores..."
 }

@@ -339,7 +339,7 @@ def test_the_plugin_is_bundled_on_with_its_menu_names_and_options_page(
         for key in (prefs.SETTING_ZONE, prefs.SETTING_HEMISPHERE, prefs.SETTING_SHIFT, prefs.SETTING_CRS):
             settings.remove(key)
         dlg = OptionsDialog(win)
-        tabs = [dlg.tabs.tabText(i) for i in range(dlg.tabs.count())]
+        tabs = dlg.page_names()
         assert "Terrain" in tabs
         page = next(p for p in dlg._plugin_pages if type(p).__name__ == "TerrainOptionsPage")
         assert page.zone.value() == 19 and page.hemisphere.currentData() == "S"
