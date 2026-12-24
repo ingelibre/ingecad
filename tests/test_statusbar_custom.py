@@ -16,6 +16,7 @@ def win(qapp):
 
     QSettings().remove(MainWindow.SETTING_STATUSBAR_HIDDEN)
     w = MainWindow()
+    w.resize(1500, 700)     # room for every item: a narrow bar drops some
     w.show()
     qapp.processEvents()
     yield w
