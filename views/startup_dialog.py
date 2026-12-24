@@ -17,7 +17,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, QThread, Signal
-from PySide6.QtGui import QIcon, QPixmap
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -335,9 +335,9 @@ def _section(text: str) -> QLabel:
 
 def _placeholder_icon() -> QIcon:
     """A blank sheet, shown while the real picture is being made."""
-    from PySide6.QtGui import QColor, QPainter, QPen
+    from PySide6.QtGui import QPainter, QPen
 
-    pixmap = QPixmap(THUMB_VIEW)
+    pixmap = theme.mark_pixmap(THUMB_VIEW.width(), THUMB_VIEW.height())
     pixmap.fill(theme.color("thumb"))
     painter = QPainter(pixmap)
     painter.setPen(QPen(theme.color("thumb_line"), 1))

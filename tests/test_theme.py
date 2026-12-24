@@ -8,7 +8,8 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QSettings
-from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPalette, QPixmap
+from PySide6.QtGui import (QAction, QColor, QIcon, QImage, QPainter, QPalette,
+                           QPixmap)
 
 from views import theme
 
@@ -444,3 +445,101 @@ def test_a_change_leaves_no_table_item_behind(themes, qapp):
             shiboken6.delete(win)
         del win
     assert items() <= before
+
+
+# -- the toolbars, as IngeTrazo draws them ------------------------------------
+
+def test_the_desktops_accent_is_made_readable(accents, monkeypatch):
+    for desktop in ("#000000", "#ffffff", "#e95420", "#0078d4", "#808080"):
+        monkeypatch.setattr(theme, "_desktop_accent", QColor(desktop))
+        theme.choose_accent(theme.SYSTEM)
+        for mode in (theme.DARK, theme.LIGHT):
+            ground = theme.palette(mode).color(QPalette.Window)
+            shade = theme.color("icon_accent", mode)
+            assert theme.contrast(shade, ground) >= 3.0, (desktop, mode)
+    # one that reads as it is stays as it is
+    monkeypatch.setattr(theme, "_desktop_accent", QColor("#e95420"))
+    assert theme.accent_shade(theme.SYSTEM, theme.DARK) == "#e95420"
+
+
+def test_the_toolbars_have_thin_lines_and_an_accented_hover(themes, qapp):
+    from PySide6.QtCore import QRect
+    from PySide6.QtWidgets import (QStyle, QStyleOption, QStyleOptionToolButton,
+                                   QToolBar, QToolButton)
+
+    themes.apply(qapp)
+    style = qapp.style()
+    bar = QToolBar()
+    button = QToolButton(bar)
+    bar.addWidget(button)
+    loose = QToolButton()
+
+    def painted(element, option, widget) -> QImage:
+        image = QImage(30, 30, QImage.Format_ARGB32_Premultiplied)
+        image.fill(0)
+        option.rect = QRect(0, 0, 30, 30)
+        p = QPainter(image)
+        style.drawPrimitive(element, option, p, widget)
+        p.end()
+        return image
+
+    grip = QStyleOption()
+    grip.state = QStyle.State_Horizontal | QStyle.State_Enabled
+    for element in (QStyle.PE_IndicatorToolBarHandle,
+                    QStyle.PE_IndicatorToolBarSeparator):
+        image = painted(element, grip, bar)
+        inked = {x for x in range(30) for y in range(30)
+                 if image.pixelColor(x, y).alpha()}
+        assert len(inked) == 1                              # one thin line
+        assert image.pixelColor(inked.pop(), 15) == theme.color("grip")
+
+    hover = QStyleOptionToolButton()
+    hover.state = (QStyle.State_Enabled | QStyle.State_MouseOver
+                   | QStyle.State_AutoRaise)
+    accent = theme.color("icon_accent")
+    middle = painted(QStyle.PE_PanelButtonTool, hover, button).pixelColor(15, 15)
+    assert 0 < middle.alpha() < 128
+    assert abs(middle.hue() - accent.hue()) < 12
+    active = QStyleOptionToolButton()
+    active.state = QStyle.State_Enabled | QStyle.State_On
+    image = painted(QStyle.PE_PanelButtonTool, active, button)
+    assert image.pixelColor(15, 15).alpha() == 0            # nothing inside
+    assert image.pixelColor(15, 0).alpha() > 100            # its outline
+    # a button outside a toolbar is Fusion's
+    assert painted(QStyle.PE_PanelButtonTool, active, loose
+                   ).pixelColor(15, 15).alpha() > 0
+
+
+def test_every_bundled_toolbar_button_has_a_drawing(window):
+    from PySide6.QtWidgets import QToolBar, QToolButton
+
+    from plugins import carreteras, topografia
+    from core.plugins import SEPARATOR
+    from views import icons
+
+    bars = [window.findChild(QToolBar, name) for name in window._USER_TOOLBARS]
+    texts = [a.text() for bar in bars for a in bar.actions()
+             if a.icon().isNull() and not a.isSeparator()
+             and type(bar.widgetForAction(a)) is QToolButton]
+    assert texts == []
+    for plugin in (carreteras, topografia):
+        for entry in plugin.PLUGIN.toolbar:
+            if entry != SEPARATOR:
+                assert not icons.command_icon(entry.command).isNull(), entry
+
+
+def test_a_plugin_icon_on_light_is_made_for_the_toolbars_size(
+        themes, qapp, tmp_path):
+    from views import icons
+
+    pm = QPixmap(96, 96)
+    pm.fill(QColor("#ffffff"))
+    path = tmp_path / "big.png"
+    assert pm.save(str(path))
+    QSettings().setValue(icons.SETTING_TOOLBAR_ICON, 32)
+    try:
+        themes.choose(theme.LIGHT)
+        sizes = {s.width() for s in theme.file_icon(path).availableSizes()}
+    finally:
+        QSettings().remove(icons.SETTING_TOOLBAR_ICON)
+    assert {24, 32} <= sizes

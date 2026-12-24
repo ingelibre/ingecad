@@ -9,7 +9,7 @@ drawing units. The values are $PDMODE and $PDSIZE (core.points).
 from __future__ import annotations
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt
-from PySide6.QtGui import QIcon, QPainter, QPen, QPixmap
+from PySide6.QtGui import QIcon, QPainter, QPen
 from PySide6.QtWidgets import (
     QButtonGroup,
     QDialog,
@@ -24,14 +24,14 @@ from PySide6.QtWidgets import (
 
 from core import points
 from core.i18n import tr
+from views import theme
 
 _ICON = 40
 
 
 def point_icon(mode: int, color) -> QIcon:
     """The symbol PDMODE ``mode`` draws, as the dialog shows it."""
-    pixmap = QPixmap(_ICON, _ICON)
-    pixmap.fill(Qt.GlobalColor.transparent)
+    pixmap = theme.mark_pixmap(_ICON)
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.setPen(QPen(color, 1.6))

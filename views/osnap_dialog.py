@@ -47,8 +47,7 @@ def _marker_pixmap(kind: str, checked: bool | None) -> QPixmap:
     from views.viewport import Viewport
 
     width = MARKER_PX if checked is None else MARKER_PX * 2
-    pixmap = QPixmap(width, MARKER_PX)
-    pixmap.fill(Qt.transparent)
+    pixmap = theme.mark_pixmap(width, MARKER_PX)
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.Antialiasing)
     if checked:

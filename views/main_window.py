@@ -3565,6 +3565,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         size = icons.toolbar_icon_size()
         if self.iconSize() != QSize(size, size):
             self.setIconSize(QSize(size, size))
+            theme.refresh()             # a plugin's icon is made for the size
 
     #: The core toolbars the user can turn off and on (right click on any
     #: bar); the Block Editor's comes and goes with BEDIT on its own.

@@ -659,9 +659,8 @@ class OptionsDialog(QDialog):
     # -- colours --------------------------------------------------------------
     def _paint_accents(self) -> None:
         for i in range(self.accent.count()):
-            _label, dark, light = theme.ACCENTS[self.accent.itemData(i)]
             chip = theme.mark_pixmap(14)
-            chip.fill(QColor(dark if theme.is_dark() else light))
+            chip.fill(QColor(theme.accent_shade(self.accent.itemData(i))))
             self.accent.setItemIcon(i, QIcon(chip))
 
     def theme_changed(self) -> None:

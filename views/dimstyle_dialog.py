@@ -134,7 +134,7 @@ def render_dim_preview(attribs: dict, w: int = 300, h: int = 190,
 
     from render.backend import TolerantFrontend
 
-    pm = QPixmap(w, h)
+    pm = theme.mark_pixmap(w, h)
     pm.fill(_PREVIEW_BG)
     try:
         doc = ezdxf.new(setup=False)

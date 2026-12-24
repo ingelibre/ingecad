@@ -25,8 +25,10 @@ import re
 from pathlib import Path
 from typing import Callable
 
-from PySide6.QtCore import QObject, QSettings, Qt
-from PySide6.QtGui import QAction, QColor, QIcon, QImage, QPalette, QPixmap
+from PySide6.QtCore import QObject, QRect, QRectF, QSettings, QSize, Qt
+from PySide6.QtGui import (QAction, QColor, QIcon, QImage, QPainter, QPalette,
+                           QPen, QPixmap)
+from PySide6.QtWidgets import QProxyStyle, QStyle, QToolBar, QToolButton
 
 SETTING = "display/theme"
 DARK, LIGHT, SYSTEM = "dark", "light", "system"
@@ -45,6 +47,7 @@ ACCENTS: dict[str, tuple[str, str, str]] = {
     "purple": ("Purple", "#c08ad8", "#8436a0"),
     "yellow": ("Yellow", "#f0c040", "#8a6400"),
     "grey": ("Light grey", "#b8bcc2", "#6a7078"),
+    SYSTEM: ("Follow the system", "", ""),
 }
 #: Tokens painted in the accent.
 _ACCENTED = ("icon_accent", "handle_hover", "toggle_border",
@@ -86,6 +89,8 @@ _TOKENS: dict[str, tuple[str, str]] = {
     "title_close": ("#b0343c", "#b0343c"),
     "title_close_text": ("#ffffff", "#ffffff"),
     # -- drawing and layout tabs
+    "grip": ("#485462", "#c8cbd0"),           # a toolbar's grip and separators
+    "active_tool": ("#5b6676", "#a7aeb8"),    # the outline of the tool in use
     "tab_bg": ("#222933", "#e5e7ea"),
     "tab_border": ("#343a44", "#cccfd4"),
     "tab_text": ("#9a9a9a", "#555b63"),
@@ -188,6 +193,43 @@ def accent() -> str:
     return chosen if chosen in ACCENTS else GREEN
 
 
+def accent_shade(name: str, theme: str | None = None) -> str:
+    """An accent as it is painted on a theme (default: the one in use)."""
+    column = 1 if (theme or _mode) == DARK else 2
+    if name != SYSTEM:
+        return ACCENTS[name][column]
+    if _desktop_accent is None:
+        return ACCENTS[GREEN][column]
+    return _readable(_desktop_accent, column == 1).name()
+
+
+def _readable(colour: QColor, dark: bool) -> QColor:
+    """``colour``, lightened or darkened until it is seen on the toolbar:
+    a desktop's accent is chosen for its own buttons, not for thin lines."""
+    ground = QColor(_ROLES["Window"][0 if dark else 1])
+    h, s, light, _a = colour.getHslF()
+    while contrast(colour, ground) < 3.2 and light != (1.0 if dark else 0.0):
+        light = min(1.0, light + 0.03) if dark else max(0.0, light - 0.03)
+        colour = QColor.fromHslF(max(h, 0.0), s, light)
+    return colour
+
+
+#: The desktop's accent, read before our own palette replaces it.
+_desktop_accent: QColor | None = None
+_FUSION_ACCENT = "#308cc6"
+
+
+def _remember_desktop_accent(app) -> None:
+    global _desktop_accent
+    if _desktop_accent is not None:
+        return
+    found = app.palette().color(QPalette.Accent)
+    if found.name() == _FUSION_ACCENT:
+        # Fusion's own, not the desktop's: GNOME's comes as the highlight
+        found = app.palette().color(QPalette.Highlight)
+    _desktop_accent = QColor(found)
+
+
 def choose_accent(new: str) -> None:
     """Remembered, and applied to what is on screen."""
     global _accent
@@ -218,7 +260,7 @@ def mark_pixmap(width: int, height: int | None = None) -> QPixmap:
 def value(token: str, theme: str | None = None) -> str:
     """A token as written above, for a style sheet or HTML."""
     if token in _ACCENTED:
-        return ACCENTS[_accent][1 if (theme or _mode) == DARK else 2]
+        return accent_shade(_accent, theme)
     return _TOKENS[token][0 if (theme or _mode) == DARK else 1]
 
 
@@ -304,8 +346,8 @@ def file_icon(path) -> QIcon:
         return _issue(QIcon(str(sibling)), again)
     icon = QIcon(str(path))
     adapted = QIcon()
-    for side in (24, 48):
-        pixmap = icon.pixmap(side, side)
+    for side in _shown_sizes():
+        pixmap = icon.pixmap(QSize(side, side), 1.0)
         if pixmap.isNull():
             return _issue(icon, again)
         image = darkened_if_lost(pixmap.toImage())
@@ -313,6 +355,27 @@ def file_icon(path) -> QIcon:
             return _issue(icon, again)
         adapted.addPixmap(QPixmap.fromImage(image))
     return _issue(adapted, again)
+
+
+def _shown_sizes() -> list[int]:
+    """The pixels a plugin's icon shows at: the toolbars' size and the
+    menus', on every screen."""
+    from PySide6.QtGui import QGuiApplication
+
+    from views import icons
+
+    ratios = {1.0} | {s.devicePixelRatio() for s in QGuiApplication.screens()}
+    return sorted({round(px * ratio) for ratio in ratios
+                   for px in (16, 24, icons.toolbar_icon_size())})
+
+
+def refresh() -> None:
+    """Issue every icon on screen again (the toolbars changed size)."""
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance()
+    if app is not None:
+        _redress(app)
 
 
 def darkened_if_lost(image: QImage) -> QImage | None:
@@ -372,10 +435,67 @@ class _SystemWatch(QObject):
 _watch: _SystemWatch | None = None
 
 
+class ChromeStyle(QProxyStyle):
+    """Fusion with IngeTrazo's quieter toolbars: the grip and the separators
+    are one thin grey line instead of dots, the tool under the pointer wears
+    the accent and the active one a thin outline. Drawn by the style because
+    an application style sheet makes Qt paint checked buttons in the
+    desktop's accent on Windows."""
+
+    _GRIP_EXTENT = 7
+    _INSET = 6
+
+    def pixelMetric(self, metric, option=None, widget=None):  # noqa: N802
+        if metric == QStyle.PM_ToolBarHandleExtent:
+            return self._GRIP_EXTENT
+        return super().pixelMetric(metric, option, widget)
+
+    def drawPrimitive(self, element, option, painter, widget=None):  # noqa: N802
+        if element in (QStyle.PE_IndicatorToolBarHandle,
+                       QStyle.PE_IndicatorToolBarSeparator):
+            r, inset = option.rect, self._INSET
+            if option.state & QStyle.State_Horizontal:
+                line = QRect(r.center().x(), r.top() + inset,
+                             1, max(1, r.height() - 2 * inset))
+            else:
+                line = QRect(r.left() + inset, r.center().y(),
+                             max(1, r.width() - 2 * inset), 1)
+            painter.fillRect(line, color("grip"))
+            return
+        if element == QStyle.PE_PanelButtonTool and _in_toolbar(widget):
+            state = option.state
+            hot = state & QStyle.State_Enabled and state & QStyle.State_MouseOver
+            down = state & QStyle.State_Sunken
+            painter.save()
+            painter.setRenderHint(QPainter.Antialiasing, True)
+            painter.setPen(QPen(color("active_tool"), 1.0)
+                           if state & QStyle.State_On else Qt.NoPen)
+            if hot or down:
+                fill = color("icon_accent")
+                fill.setAlpha(80 if down else 45)
+                painter.setBrush(fill)
+            painter.drawRoundedRect(
+                QRectF(option.rect).adjusted(0.5, 0.5, -0.5, -0.5), 3, 3)
+            painter.restore()
+            return
+        super().drawPrimitive(element, option, painter, widget)
+
+
+def _in_toolbar(widget) -> bool:
+    return (isinstance(widget, QToolButton)
+            and isinstance(widget.parentWidget(), QToolBar))
+
+
+#: Kept: Qt does not hold the Python half of the style.
+_style: ChromeStyle | None = None
+
+
 def apply(app) -> None:
     """Dress the application as the setting says; called once at start."""
-    global _watch, _accent
-    app.setStyle("Fusion")
+    global _watch, _accent, _style
+    _remember_desktop_accent(app)
+    _style = ChromeStyle("Fusion")
+    app.setStyle(_style)
     _accent = accent()
     if _watch is None:
         _watch = _SystemWatch(app)

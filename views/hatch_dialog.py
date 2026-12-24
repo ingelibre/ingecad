@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 
 from core import actions
 from core.i18n import tr
+from views import theme
 
 _SWATCH = 44
 #: One cell of the palette grid: the swatch, plus room for two lines of a
@@ -51,7 +52,7 @@ def _pattern_pixmap(name: str) -> QPixmap:
     palette. The swatch used to draw a fixed fan of lines from the angle
     alone, so half the gallery looked the same.
     """
-    pm = QPixmap(_SWATCH, _SWATCH)
+    pm = theme.mark_pixmap(_SWATCH)
     pm.fill(_TILE_BG)
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing, True)

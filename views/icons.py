@@ -1194,6 +1194,169 @@ def _layout():
     return pm
 
 
+# -- leaders and the bundled plugins --------------------------------------------
+
+def _mleader():
+    pm, p = _canvas()
+    _shaft(p, 12, 9, 3, 20)
+    p.drawLine(12, 9, 15, 9)
+    for y, x in ((5, 21), (9, 21), (13, 19)):       # its note
+        p.drawLine(QPointF(16.5, y), QPointF(x, y))
+    p.end()
+    return pm
+
+
+def _ground_points():
+    """Points of a survey, coming in from a file."""
+    pm, p = _canvas()
+    for x, y in ((5, 19), (12, 16), (19, 20)):
+        _node(p, x, y)
+    p.drawLine(12, 2, 12, 9)
+    _tip(p, 12, 11.5, 90, 4.2, _ink("icon"))
+    p.drawPolyline(QPolygonF([QPointF(6, 6), QPointF(4, 6), QPointF(4, 13)]))
+    p.drawPolyline(QPolygonF([QPointF(18, 6), QPointF(20, 6), QPointF(20, 13)]))
+    p.end()
+    return pm
+
+
+def _bearing():
+    """North, and a point set off from it by an angle and a distance."""
+    pm, p = _canvas()
+    p.drawLine(6, 20, 6, 5)
+    _tip(p, 6, 3, -90, 4.0, _ink("icon"))
+    p.drawArc(QRectF(-3, 11, 18, 18), 40 * 16, 50 * 16)
+    _pen(p, _ink("icon_accent"), 1.4)
+    p.drawLine(6, 20, 19, 9)
+    _node(p, 19.5, 8.5)
+    p.end()
+    return pm
+
+
+def _annotate_side():
+    """A side of a boundary with its bearing above and distance below."""
+    pm, p = _canvas()
+    p.save()
+    p.translate(12, 12)
+    p.rotate(-30)
+    p.drawLine(-10, 0, 10, 0)
+    _pen(p, _ink("icon_accent"), 1.4)
+    p.drawLine(-6, -4, 6, -4)
+    p.drawLine(-3.5, 4, 3.5, 4)
+    p.restore()
+    p.end()
+    return pm
+
+
+def _table(mark):
+    """A small table; ``mark`` draws over it what the rows are about."""
+    pm, p = _canvas()
+    p.drawRect(QRectF(3, 4, 13, 16))
+    for y in (9, 12.7, 16.4):
+        p.drawLine(QPointF(3, y), QPointF(16, y))
+    p.drawLine(QPointF(8, 9), QPointF(8, 20))
+    _pen(p, _ink("icon_accent"), 1.4)
+    mark(p)
+    p.end()
+    return pm
+
+
+def _tin_edges(p) -> None:
+    a, b, c, d, e = (QPointF(3, 18), QPointF(9, 4), QPointF(21, 8),
+                     QPointF(18, 20), QPointF(12, 13))
+    for m, n in ((a, b), (b, c), (c, d), (d, a), (a, e), (b, e), (c, e), (d, e)):
+        p.drawLine(m, n)
+
+
+def _tin():
+    pm, p = _canvas()
+    _tin_edges(p)
+    for x, y in ((3, 18), (9, 4), (21, 8), (18, 20), (12, 13)):
+        _node(p, x, y)
+    p.end()
+    return pm
+
+
+def _contours():
+    pm, p = _canvas()
+    for k, scale in enumerate((1.0, 0.66, 0.3)):
+        if k == 1:
+            _pen(p, _ink("icon_accent"), 1.4)
+        if k == 2:
+            _pen(p, _ink("icon"), 1.4)
+        path = QPainterPath(QPointF(12 - 9 * scale, 13))
+        path.cubicTo(12 - 9 * scale, 13 - 10 * scale, 12 + 3 * scale,
+                     13 - 11 * scale, 12 + 8 * scale, 13 - 5 * scale)
+        path.cubicTo(12 + 12 * scale, 13, 12 + 7 * scale, 13 + 8 * scale,
+                     12, 13 + 7 * scale)
+        path.cubicTo(12 - 5 * scale, 13 + 6 * scale, 12 - 9 * scale,
+                     13 + 5 * scale, 12 - 9 * scale, 13)
+        p.drawPath(path)
+    p.end()
+    return pm
+
+
+def _road_path(offset: float) -> QPainterPath:
+    path = QPainterPath(QPointF(6 + offset, 21))
+    path.cubicTo(6 + offset, 12, 14 + offset, 13, 14 + offset, 3)
+    return path
+
+
+def _road_axis():
+    """Two edges and the axis between them."""
+    pm, p = _canvas()
+    p.drawPath(_road_path(-3))
+    p.drawPath(_road_path(7))
+    pen = _Pen(_ink("icon_accent"), 1.5)
+    pen.setDashPattern([4, 2.2])
+    p.setPen(pen)
+    p.drawPath(_road_path(2))
+    p.end()
+    return pm
+
+
+def _stationing():
+    pm, p = _canvas()
+    path = QPainterPath(QPointF(3, 17))
+    path.cubicTo(9, 17, 12, 8, 21, 8)
+    p.drawPath(path)
+    _pen(p, _ink("icon_accent"), 1.5)
+    for t in (0.08, 0.36, 0.64, 0.92):
+        at, a = path.pointAtPercent(t), math.radians(path.angleAtPercent(t))
+        nx, ny = 3.4 * math.sin(a), 3.4 * math.cos(a)
+        p.drawLine(QPointF(at.x() - nx, at.y() - ny),
+                   QPointF(at.x() + nx, at.y() + ny))
+    p.end()
+    return pm
+
+
+def _curve_at_pi():
+    """Two tangents, their PI and the curve that joins them."""
+    pm, p = _canvas()
+    p.drawPolyline(QPolygonF([QPointF(2, 20), QPointF(12, 5), QPointF(22, 20)]))
+    _pen(p, _ink("icon_accent"), 1.6)
+    path = QPainterPath(QPointF(5.3, 15))
+    path.quadTo(12, 5, 18.7, 15)
+    p.drawPath(path)
+    _node(p, 12, 5)
+    p.end()
+    return pm
+
+
+def _mark_traverse(p) -> None:
+    p.drawPolygon(QPolygonF([QPointF(14, 13), QPointF(21, 11), QPointF(22, 19),
+                             QPointF(16, 21)]))
+
+
+def _mark_axis(p) -> None:
+    p.drawLine(QPointF(13, 21), QPointF(22, 11))
+    _node(p, 13.5, 20.5)
+    _node(p, 21.5, 11.5)
+
+
+def _mark_curve(p) -> None:
+    p.drawArc(QRectF(12, 11, 18, 18), 90 * 16, 90 * 16)
+
+
 _PAINTERS = {
     "LINE": _line, "CIRCLE": _circle, "ARC": _arc, "PLINE": _pline,
     "RECTANG": _rectang, "POLYGON": _polygon, "ELLIPSE": _ellipse,
@@ -1230,6 +1393,14 @@ _PAINTERS = {
     "LAYOFF": lambda: _layer_visibility(False),
     "LAYON": lambda: _layer_visibility(True),
     "BLOCK": _block,
+    "MLEADER": _mleader,
+    # the bundled plugins' toolbars
+    "PIMPORT": _ground_points, "PBY": _bearing, "ANNOT": _annotate_side,
+    "CTABLE": lambda: _table(_mark_traverse),
+    "TIN": _tin, "CONTOUR": _contours,
+    "ROADAXIS": _road_axis, "STATIONING": _stationing,
+    "HCURVES": _curve_at_pi, "AXISTABLE": lambda: _table(_mark_axis),
+    "CURVETABLE": lambda: _table(_mark_curve),
 }
 
 

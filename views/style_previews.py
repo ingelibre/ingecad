@@ -22,6 +22,8 @@ from PySide6.QtGui import (
     QTransform,
 )
 
+from views import theme
+
 _BG = QColor(244, 244, 244)
 _FG = QColor(25, 25, 25)
 _SAMPLE = "AaBbCc 0123"
@@ -44,7 +46,7 @@ def font_family(font_name: str) -> str:
 
 
 def _tile(w: int, h: int) -> tuple[QPixmap, QPainter]:
-    pm = QPixmap(w, h)
+    pm = theme.mark_pixmap(w, h)
     pm.fill(_BG)
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing, True)

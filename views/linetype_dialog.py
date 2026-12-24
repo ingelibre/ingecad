@@ -61,8 +61,7 @@ def pattern_pixmap(pattern, width: int = SAMPLE_W, height: int = SAMPLE_H,
     that scale (the ISO ones run to 30 units) is shrunk to fit one.
     """
     pen_color = color or theme.color("sample_table")
-    pixmap = QPixmap(width, height)
-    pixmap.fill(Qt.transparent)
+    pixmap = theme.mark_pixmap(width, height)
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.Antialiasing, False)
     painter.setPen(QPen(pen_color, 1.4))
