@@ -40,7 +40,7 @@ CHOICES = (DARK, LIGHT, SYSTEM)
 SETTING_ACCENT = "display/accent"
 GREEN = "green"
 ACCENTS: dict[str, tuple[str, str, str]] = {
-    GREEN: ("IngeCAD green", "#8bd450", "#3d8517"),
+    GREEN: ("IngeCAD green", "#8bd450", "#33780f"),
     "blue": ("Blue", "#8fb8d8", "#2a74b0"),
     "orange": ("Orange", "#f3843f", "#c2540f"),
     "red": ("Red", "#f0716c", "#c4262e"),
@@ -128,7 +128,7 @@ _TOKENS: dict[str, tuple[str, str]] = {
     "sample": ("#dcdcdc", "#2b2d31"),
     "sample_table": ("#ebebeb", "#2b2d31"),
     # -- icons: the primary geometry, the second object, and the few others
-    "icon": ("#d9dce1", "#55595f"),
+    "icon": ("#d9dce1", "#2b2f36"),
     "icon_rubber": ("#e3c26e", "#d9a92f"),
     "icon_rubber_tip": ("#d86b62", "#c0483e"),
     "icon_lamp": ("#f2c94c", "#a87500"),

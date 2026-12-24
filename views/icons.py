@@ -45,6 +45,15 @@ _density = 1
 #: How thick the lines show, against the widths the drawings are written
 #: with: 1.4 reads as about one pixel at 24 px -- fine lines, as IngeTrazo's.
 STROKE = 0.75
+#: Dark lines on a light ground look thinner than light ones on dark: there
+#: they are drawn this much thicker.
+LIGHT_STROKE = 1.35
+
+
+def _stroke() -> float:
+    return STROKE if theme.is_dark() else STROKE * LIGHT_STROKE
+
+
 #: Optical size in drawing units: the side of the square every drawing is
 #: matched to by area, so a line, a circle and a filled eraser read as one
 #: even row. Long drawings reach the margin with their long side.
@@ -57,7 +66,7 @@ _INK_RANGE = (0.82, 1.05)
 
 #: (scale, dx, dy) the drawing in progress is painted with.
 _fit = (1.0, 0.0, 0.0)
-_fits: dict[str, tuple[float, float, float]] = {}
+_fits: dict[tuple[str, float], tuple[float, float, float]] = {}
 
 
 class _Pen(QPen):
@@ -66,7 +75,7 @@ class _Pen(QPen):
 
     def __init__(self, *args):
         if len(args) >= 2 and isinstance(args[1], (int, float)):
-            args = (args[0], args[1] * STROKE / _fit[0], *args[2:])
+            args = (args[0], args[1] * _stroke() / _fit[0], *args[2:])
         super().__init__(*args)
         self.setCapStyle(Qt.RoundCap)
         self.setJoinStyle(Qt.RoundJoin)
@@ -1434,8 +1443,9 @@ def _ink_box(pm: QPixmap, density: float):
 
 def _fit_for(name: str, painter) -> tuple[float, float, float]:
     """The scale and shift that give a drawing its optical size, centred."""
-    if name in _fits:
-        return _fits[name]
+    key = (name, _stroke())              # the lines' width counts in it
+    if key in _fits:
+        return _fits[key]
     fit = (1.0, 0.0, 0.0)
     box, full = _ink_box(_render(painter, 4), 4)
     if box is not None:
@@ -1453,7 +1463,7 @@ def _fit_for(name: str, painter) -> tuple[float, float, float]:
             box, _full = _ink_box(_render(painter, 4, fit), 4)
             if box is None or abs(max(box.width(), box.height()) - want) < 0.3:
                 break
-    _fits[name] = fit
+    _fits[key] = fit
     return fit
 
 

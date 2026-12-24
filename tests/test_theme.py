@@ -543,3 +543,24 @@ def test_a_plugin_icon_on_light_is_made_for_the_toolbars_size(
     finally:
         QSettings().remove(icons.SETTING_TOOLBAR_ICON)
     assert {24, 32} <= sizes
+
+
+def test_the_icons_are_as_plain_on_light_as_on_dark(themes, qapp):
+    """Fine grey lines got lost on the light toolbars: there the ink is
+    nearly black and the lines thicker."""
+    from views import icons
+
+    themes.apply(qapp)
+    ink = {}
+    for mode in (theme.DARK, theme.LIGHT):
+        themes.choose(mode)
+        ground = theme.palette(mode).color(QPalette.Window)
+        assert theme.contrast(theme.color("icon", mode), ground) >= 10
+        image = icons._render(icons._PAINTERS["RECTANG"], 4,
+                              icons._fit_for("RECTANG",
+                                             icons._PAINTERS["RECTANG"])
+                              ).toImage()
+        middle = image.height() // 2
+        ink[mode] = sum(image.pixelColor(x, middle).alphaF()
+                        for x in range(image.width()))
+    assert 1.2 < ink[theme.LIGHT] / ink[theme.DARK] < 1.5
