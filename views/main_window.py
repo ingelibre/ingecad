@@ -1381,6 +1381,8 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         if (event.type() == QEvent.Resize
                 and obj is getattr(self, "_layout_tab_host", None)):
             self._fit_layout_tabs()
+        if event.type() == QEvent.Resize and obj is self.__dict__.get("_status_bar"):
+            self._fit_status_bar()
         # The sidebar handle rides the drawing's right edge.
         if (event.type() in (QEvent.Resize, QEvent.Move, QEvent.Show)
                 and obj is getattr(self, "viewport", None)):
@@ -2639,7 +2641,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
 
     def _toggle_coords(self) -> None:
         self._coords_on = not getattr(self, "_coords_on", True)
-        self._coords_label.setVisible(self._coords_on)
+        self._apply_statusbar_visibility()
         self.command_line.echo(tr("Coordinate display: {state}",
                                   state=tr("on") if self._coords_on else tr("off")))
 
@@ -3147,6 +3149,36 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         for key, _label, widgets in self._statusbar_items():
             for w in widgets:
                 w.setVisible(key not in hidden)
+        if not getattr(self, "_coords_on", True):
+            self._coords_label.setVisible(False)
+        self._fit_status_bar()
+
+    #: What leaves a status bar too narrow for everything, first to last.
+    #: The coordinates go last: they are the progress line too.
+    _STATUSBAR_YIELDS = ("version", "annoauto", "annovis", "annoscale",
+                         "pickfilter", "space", "lwt", "dyn", "otrack",
+                         "polar", "snap", "grid", "ortho", "coords")
+
+    def _fit_status_bar(self) -> None:
+        """In a narrow window the bar's items were painted over each other:
+        the least needed step aside, and come back when there is room."""
+        bar = self.statusBar()
+        if getattr(self, "_statusbar_custom_btn", None) is None:
+            return
+        hidden = self._statusbar_hidden()
+        items = {key: widgets for key, _label, widgets
+                 in self._statusbar_items()
+                 if key not in hidden
+                 and (key != "coords" or getattr(self, "_coords_on", True))}
+        for widgets in items.values():
+            for w in widgets:
+                w.setVisible(True)
+        for key in self._STATUSBAR_YIELDS:
+            bar.layout().activate()
+            if bar.layout().minimumSize().width() <= bar.width():
+                break
+            for w in items.get(key, ()):
+                w.setVisible(False)
 
     def _statusbar_menu(self, global_pos=None) -> None:
         """Right-click on the status bar, or its ≡ button: tick what
@@ -6321,6 +6353,8 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         self._layout_tab_bar.setSpacing(1)
         self.statusBar().addWidget(self._layout_tab_host)
         self._layout_tab_host.installEventFilter(self)    # fit on resize
+        self._status_bar = self.statusBar()
+        self._status_bar.installEventFilter(self)         # and the whole row
 
         # Coordinate readout — the classic AutoCAD tracker. It doubles as the
         # progress line while a drawing opens: see _set_busy. Nothing else may

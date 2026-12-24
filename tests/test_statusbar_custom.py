@@ -83,3 +83,35 @@ def test_layout_tabs_are_never_narrower_than_their_name(win):
     for button in win._tab_buttons:
         assert button.minimumWidth() >= button.sizeHint().width()
     win.document.dirty = False
+
+
+def test_a_narrow_window_paints_nothing_over_anything(win, qapp):
+    """Half a screen wide, the coordinates lay over the layout tabs."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QWidget
+
+    bar = win.statusBar()
+
+    def shown():
+        return [w for w in bar.findChildren(
+                    QWidget, options=Qt.FindDirectChildrenOnly)
+                if w.isVisible() and type(w).__name__ != "QSizeGrip"]
+
+    def overlaps():
+        rects = sorted((w.geometry() for w in shown()), key=lambda r: r.left())
+        return [(a, b) for a, b in zip(rects, rects[1:]) if a.right() > b.left()]
+
+    win.resize(1500, 700)
+    qapp.processEvents()
+    wide = len(shown())
+    assert win._coords_label.isVisible() and not overlaps()
+    for width in (900, 768):
+        win.resize(width, 700)
+        qapp.processEvents()
+        assert not overlaps(), width
+    assert len(shown()) < wide
+    assert win._statusbar_custom_btn.isVisible()
+    assert win._mode_buttons["osnap"].isVisible()
+    win.resize(1500, 700)
+    qapp.processEvents()
+    assert len(shown()) == wide

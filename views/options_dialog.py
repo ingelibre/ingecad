@@ -521,9 +521,12 @@ class OptionsDialog(QDialog):
             "so it does not interrupt what you are doing. What a crash "
             "leaves behind is offered at the next start, and in File ▸ "
             "Drawing Utilities ▸ Drawing Recovery."))
-        self.autosave_path = QLabel(str(autosave.save_file_path()))
-        self.autosave_path.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.autosave_path.setWordWrap(True)
+        # A field and not a wrapped label: a Windows path breaks after "C:"
+        # and the row showed only that
+        self.autosave_path = QLineEdit(str(autosave.save_file_path()))
+        self.autosave_path.setReadOnly(True)
+        self.autosave_path.setCursorPosition(0)
+        self.autosave_path.setToolTip(self.autosave_path.text())
         form.addRow(tr("Recovery files are kept in:"), self.autosave_path)
 
     def _display_page(self) -> None:
