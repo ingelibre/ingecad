@@ -102,6 +102,8 @@ snap, undo and the Windows menus is fixed.
   undo there no longer throws away the redraw it started to begin another.
 
 ### Window and command line
+- **Circles stay round when the window changes size**: after maximizing or
+  restoring, the drawing showed stretched until the mouse moved over it.
 - **On Windows the menus open with the window maximized** (#79, #101, #168):
   the main window has the system's own title bar there.
 - **Command names are suggested at the Command: prompt only**, not while a
