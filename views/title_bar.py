@@ -80,6 +80,7 @@ class TitleBar(QWidget):
         super().__init__(window)
         self._window = window
         self.setFixedHeight(HEIGHT)
+        self.setAttribute(Qt.WA_StyledBackground, True)
         theme.style(self, _STYLE)
         self.setAutoFillBackground(True)
 

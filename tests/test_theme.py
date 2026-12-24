@@ -93,7 +93,6 @@ def test_dark_is_a_blue_grey_near_black(themes, qapp):
     assert p.color(QPalette.Window) == QColor("#222933")
     assert p.color(QPalette.Base) == QColor("#1b2028")
     assert p.color(QPalette.Text) == QColor("#dde2e8")
-    assert p.color(QPalette.Highlight) == QColor(42, 93, 143)
 
 
 # -- the accent ---------------------------------------------------------------
@@ -112,8 +111,8 @@ def test_green_is_the_accent_and_a_bad_setting_means_green(accents):
 
 
 @pytest.mark.parametrize("name", list(theme.ACCENTS))
-@pytest.mark.parametrize("mode", (theme.DARK, theme.LIGHT))
-def test_every_accent_reads_on_both_themes(accents, name, mode):
+@pytest.mark.parametrize("mode", theme.THEMES)
+def test_every_accent_reads_on_every_theme(accents, name, mode):
     theme.choose_accent(name)
     ground = theme.palette(mode).color(QPalette.Window)
     assert theme.contrast(theme.color("icon_accent", mode), ground) >= 3.0
@@ -282,15 +281,23 @@ _LIGHT_PAIRS = [
 ]
 
 
+#: Dark is not here: its shades are those the interface always had.
+_CHECKED = [name for name in theme.THEMES if name != theme.DARK]
+
+
+@pytest.mark.parametrize("mode", _CHECKED)
 @pytest.mark.parametrize("text,ground,least", _LIGHT_PAIRS)
-def test_text_reads_on_the_light_theme(text, ground, least):
-    ratio = theme.contrast(theme.color(text, theme.LIGHT),
-                           theme.color(ground, theme.LIGHT))
-    assert ratio >= least, f"{text} on {ground}: {ratio:.2f}"
+def test_text_reads_on_every_theme(accents, mode, text, ground, least):
+    for accent in theme.ACCENTS:             # some grounds are tinted with it
+        theme.choose_accent(accent)
+        ratio = theme.contrast(theme.color(text, mode),
+                               theme.color(ground, mode))
+        assert ratio >= least, f"{accent}: {text} on {ground}: {ratio:.2f}"
 
 
-def test_the_light_palette_reads(qapp):
-    p = theme.palette(theme.LIGHT)
+@pytest.mark.parametrize("mode", _CHECKED)
+def test_the_palettes_read(qapp, mode):
+    p = theme.palette(mode)
     for text, ground in ((QPalette.WindowText, QPalette.Window),
                          (QPalette.Text, QPalette.Base),
                          (QPalette.Text, QPalette.AlternateBase),
@@ -302,8 +309,8 @@ def test_the_light_palette_reads(qapp):
         assert theme.contrast(p.color(text), p.color(ground)) >= 4.5, text
 
 
-@pytest.mark.parametrize("mode", (theme.DARK, theme.LIGHT))
-def test_every_registered_icon_reads_on_both_themes(themes, mode):
+@pytest.mark.parametrize("mode", theme.THEMES)
+def test_every_registered_icon_reads_on_every_theme(themes, mode):
     """The ink an icon draws -- its opaque pixels -- against the toolbar:
     no icon can ship for one theme only."""
     from views import icons
@@ -407,7 +414,8 @@ def test_no_style_sheet_spells_a_colour_out():
 
 
 def test_every_token_named_in_the_views_exists():
-    known = set(theme._TOKENS) | set(theme._ACCENTED)
+    known = (set(theme._TOKENS) | set(theme._ACCENTED)
+             | set(theme._TINTED))
     sheet = re.compile(r"(?:background|color|solid):? @([a-z_]+)")
     call = re.compile(r'(?:\b_ink|theme\.(?:color|value))\("([a-z_]+)"')
     for path in VIEWS.glob("*.py"):
@@ -564,3 +572,71 @@ def test_the_icons_are_as_plain_on_light_as_on_dark(themes, qapp):
         ink[mode] = sum(image.pixelColor(x, middle).alphaF()
                         for x in range(image.width()))
     assert 1.2 < ink[theme.LIGHT] / ink[theme.DARK] < 1.5
+
+
+def test_what_is_on_wears_the_accent_and_no_blue(window, accents):
+    """The buttons of the status bar had a blue ground under a green edge."""
+    button = window._mode_buttons["osnap"]
+    button.setChecked(True)
+    for mode in theme.THEMES:
+        theme.choose(mode)
+        grounds = set()
+        for accent in ("green", "orange", "blue"):
+            theme.choose_accent(accent)
+            image = button.grab().toImage()
+            ground = image.pixelColor(5, image.height() // 2)
+            assert ground == theme.color("selected"), (mode, accent)
+            grounds.add(ground.name())
+        assert len(grounds) == 3, mode
+
+
+def test_a_scheme_dresses_the_window_and_leaves_no_trace(window, qapp):
+    from PySide6.QtWidgets import QMenuBar
+
+    theme.apply(qapp)                       # the style draws the bars
+
+    def shades():
+        bar = window._draw_toolbar.grab().toImage()
+        menu = window.findChild(QMenuBar).grab().toImage()
+        return (bar.pixelColor(2, bar.height() - 3).name(),
+                menu.pixelColor(menu.width() - 3, 3).name())
+
+    before = shades()
+    for name, (_label, light, c) in theme.schemes.SCHEMES.items():
+        theme.choose(name)
+        assert theme.choice() == theme.mode() == name
+        assert theme.is_dark() is not light
+        assert shades() == (c["raised"], c["deep"])
+        assert qapp.palette().color(QPalette.Base).name() == c["deep"]
+    theme.choose(theme.DARK)
+    assert shades() == before
+
+
+def test_a_selection_wears_the_accent(themes, accents, qapp):
+    for accent in theme.ACCENTS:
+        theme.choose_accent(accent)
+        for mode in theme.THEMES:
+            p = theme.palette(mode)
+            assert theme.contrast(p.color(QPalette.Highlight),
+                                  p.color(QPalette.HighlightedText)) >= 4.5
+        assert (qapp.palette().color(QPalette.Highlight).name()
+                == theme.highlight())
+    theme.choose_accent("orange")
+    orange = QColor(theme.highlight())
+    assert 10 < orange.hslHue() < 40 and orange.hslSaturation() > 150
+
+
+def test_an_empty_check_box_is_seen_on_every_dark_theme(themes, qapp):
+    from PySide6.QtWidgets import QCheckBox, QRadioButton
+
+    themes.apply(qapp)
+    for mode in theme.THEMES:
+        theme.choose(mode)
+        for kind in (QCheckBox, QRadioButton):
+            box = kind()
+            box.resize(40, 24)
+            image = box.grab().toImage()
+            ground = image.pixelColor(38, 2)
+            best = max(theme.contrast(image.pixelColor(x, y), ground)
+                       for x in range(24) for y in range(24))
+            assert best >= (2.5 if theme.is_dark() else 1.3), (mode, kind)

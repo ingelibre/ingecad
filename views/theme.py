@@ -2,8 +2,9 @@
 # Copyright (C) 2026 Marco Sumari Tellez and IngeCAD contributors.
 """The interface theme: the one place a chrome colour is written (#48, #49).
 
-Options > Display chooses Dark (the default), Light or the system's. Every
-widget, style sheet and painted icon asks here:
+Options > Display chooses Dark (the default), Light, the system's, or one of
+``views/theme_schemes.py``, whose colours are worked out from a few shades.
+Every widget, style sheet and painted icon asks here:
 
 * ``color("note")`` -- a ``QColor`` of the theme in use.
 * ``style(widget, "QLabel { color: @note; }")`` -- a style sheet written with
@@ -28,11 +29,20 @@ from typing import Callable
 from PySide6.QtCore import QObject, QRect, QRectF, QSettings, QSize, Qt
 from PySide6.QtGui import (QAction, QColor, QIcon, QImage, QPainter, QPalette,
                            QPen, QPixmap)
-from PySide6.QtWidgets import QProxyStyle, QStyle, QToolBar, QToolButton
+from PySide6.QtWidgets import (QMenuBar, QProxyStyle, QStyle, QToolBar,
+                               QToolButton)
+
+from views import theme_schemes as schemes
+from views.theme_schemes import contrast, mix
 
 SETTING = "display/theme"
 DARK, LIGHT, SYSTEM = "dark", "light", "system"
-CHOICES = (DARK, LIGHT, SYSTEM)
+#: what the user can choose, and how each is called
+LABELS = {DARK: "Dark", LIGHT: "Light",
+          **{key: label for key, (label, *_) in schemes.SCHEMES.items()},
+          SYSTEM: "Follow the system"}
+CHOICES = tuple(LABELS)
+THEMES = tuple(key for key in CHOICES if key != SYSTEM)
 
 #: The accent: the second object of every icon, the handles and the outline
 #: of what is on. Green is IngeCAD's; Options > Display offers the others.
@@ -52,17 +62,26 @@ ACCENTS: dict[str, tuple[str, str, str]] = {
 #: Tokens painted in the accent.
 _ACCENTED = ("icon_accent", "handle_hover", "toggle_border",
              "menu_button_border")
+#: Grounds tinted with the accent: (the token under it, how much accent on
+#: a dark theme, on a light one).
+_TINTED = {
+    "selected": ("panel", 0.28, 0.20),        # a chosen item, a pressed toggle
+    "menu_button_hover": ("menu_button", 0.20, 0.18),
+    "menu_button_pressed": ("menu_button", 0.36, 0.32),
+    "edit_button_hover": ("edit_button", 0.14, 0.12),
+    "edit_button_on": ("edit_button", 0.36, 0.32),
+}
 
 #: token: (dark, light). A dark value is what the interface always had.
 _TOKENS: dict[str, tuple[str, str]] = {
     # -- surfaces
     "panel": ("#222933", "#edeef0"),          # a sidebar panel
+    "bar": ("#222933", "#edeef0"),            # a toolbar, in a scheme
     "well": ("#1b2028", "#fbfbfc"),           # lists, inputs, the command line
     "command_history": ("rgba(27, 32, 40, 150)", "rgba(251, 251, 252, 205)"),
     "well_alt": ("#1f252e", "#f4f5f6"),       # every other row of a list
     "header": ("#29303a", "#e5e7ea"),         # a table's header
     "strip": ("#1b2028", "#dadce0"),          # behind the drawing tabs
-    "selected": ("#2a4a6b", "#cfe0f1"),       # a chosen item, a pressed toggle
     "text_selected": ("#ffffff", "#12263a"),  # on "selected"
     "hover": ("#333a45", "#dadce0"),
     "border": ("#343a44", "#cccfd4"),
@@ -84,7 +103,7 @@ _TOKENS: dict[str, tuple[str, str]] = {
     "ai_error": ("#d9534f", "#b3261e"),
     "card_note": ("palette(mid)", "#5a6169"),
     # -- title bar
-    "title_bg": ("#1b2028", "#dadce0"),
+    "title_bg": ("#222933", "#edeef0"),
     "title_text": ("#c8c8c8", "#2b2d31"),
     "title_hover": ("#333a45", "#cccfd4"),
     "title_close": ("#b0343c", "#b0343c"),
@@ -98,12 +117,10 @@ _TOKENS: dict[str, tuple[str, str]] = {
     "tab_hover": ("#d0d0d0", "#1f2124"),
     "tab_on": ("#f0f0f0", "#14161a"),
     # -- status bar
-    "toggle_off": ("#6a6a6a", "#70767e"),
+    "toggle_off": ("#7c8188", "#70767e"),
     "toggle_on": ("#e8e8e8", "#12263a"),
     "toggle_hover": ("#485462", "#b2b6bc"),
     "menu_button": ("#29303a", "#e5e7ea"),
-    "menu_button_hover": ("#3d5063", "#c5d8ea"),
-    "menu_button_pressed": ("#4a6480", "#aac6e1"),
     # -- the opening window
     "loading_bg": ("#2b2b2b", "#f7f8f9"),
     "loading_border": ("#5a5a5a", "#b4b9c0"),
@@ -114,8 +131,6 @@ _TOKENS: dict[str, tuple[str, str]] = {
     "thumb_line": ("#464a50", "#c3c7cd"),
     # -- the in-place text editor's toolbar and ruler
     "edit_button": ("#35424f", "#eef1f4"),
-    "edit_button_hover": ("#3d4c5b", "#dbe6f1"),
-    "edit_button_on": ("#4a6e94", "#b5d0ea"),
     "edit_field": ("#2a2e33", "#ffffff"),
     "edit_text": ("#e8e8e8", "#1f2124"),
     "edit_border": ("#4a5a6a", "#a9b2bc"),
@@ -154,7 +169,6 @@ _ROLES: dict[str, tuple[str, str]] = {
     "BrightText": ("#ff6060", "#b3261e"),
     "ToolTipBase": ("#333a45", "#f8f8f9"),
     "ToolTipText": ("#f0f3f7", "#14161a"),
-    "Highlight": ("#2a5d8f", "#2a5d8f"),
     "HighlightedText": ("#ffffff", "#ffffff"),
     "Link": ("#60a6e2", "#0b62a8"),
     "Light": ("#343a44", "#f8f8f9"),
@@ -174,12 +188,25 @@ _accent = GREEN
 # -- what is in use -----------------------------------------------------------
 
 def mode() -> str:
-    """The theme in use: ``"dark"`` or ``"light"``."""
+    """The theme in use, one of THEMES."""
     return _mode
 
 
-def is_dark() -> bool:
-    return _mode == DARK
+def is_dark(theme: str | None = None) -> bool:
+    """Is it one of the dark ones? What only depends on that -- an accent's
+    shade, the thickness of an icon's lines -- asks here."""
+    name = theme or _mode
+    if name in schemes.SCHEMES:
+        return not schemes.SCHEMES[name][1]
+    return name == DARK
+
+
+def _ground(theme: str | None = None) -> str:
+    """The window's colour, which toolbars and icons stand on."""
+    name = theme or _mode
+    if name in schemes.SCHEMES:
+        return schemes.roles(name)["Window"]
+    return _ROLES["Window"][0 if name == DARK else 1]
 
 
 def choice() -> str:
@@ -196,23 +223,14 @@ def accent() -> str:
 
 def accent_shade(name: str, theme: str | None = None) -> str:
     """An accent as it is painted on a theme (default: the one in use)."""
-    column = 1 if (theme or _mode) == DARK else 2
+    column = 1 if is_dark(theme) else 2
     if name != SYSTEM:
         return ACCENTS[name][column]
     if _desktop_accent is None:
         return ACCENTS[GREEN][column]
-    return _readable(_desktop_accent, column == 1).name()
-
-
-def _readable(colour: QColor, dark: bool) -> QColor:
-    """``colour``, lightened or darkened until it is seen on the toolbar:
-    a desktop's accent is chosen for its own buttons, not for thin lines."""
-    ground = QColor(_ROLES["Window"][0 if dark else 1])
-    h, s, light, _a = colour.getHslF()
-    while contrast(colour, ground) < 3.2 and light != (1.0 if dark else 0.0):
-        light = min(1.0, light + 0.03) if dark else max(0.0, light - 0.03)
-        colour = QColor.fromHslF(max(h, 0.0), s, light)
-    return colour
+    # a desktop's accent is chosen for its own buttons, not for thin lines
+    return schemes.readable(_desktop_accent.name(), column == 1, 3.2,
+                            _ground(theme))
 
 
 #: The desktop's accent, read before our own palette replaces it.
@@ -240,6 +258,7 @@ def choose_accent(new: str) -> None:
     QSettings().setValue(SETTING_ACCENT, _accent)
     app = QApplication.instance()
     if app is not None:
+        app.setPalette(palette(_mode))
         _redress(app)
 
 
@@ -262,25 +281,20 @@ def value(token: str, theme: str | None = None) -> str:
     """A token as written above, for a style sheet or HTML."""
     if token in _ACCENTED:
         return accent_shade(_accent, theme)
-    return _TOKENS[token][0 if (theme or _mode) == DARK else 1]
+    if token in _TINTED:
+        under, on_dark, on_light = _TINTED[token]
+        return mix(value(under, theme), accent_shade(_accent, theme),
+                   on_dark if is_dark(theme) else on_light)
+    name = theme or _mode
+    if name in schemes.SCHEMES:
+        own = schemes.tokens(name)
+        if token in own:
+            return own[token]
+    return _TOKENS[token][0 if is_dark(name) else 1]
 
 
 def color(token: str, theme: str | None = None) -> QColor:
     return QColor(value(token, theme))
-
-
-def contrast(a: QColor, b: QColor) -> float:
-    """The WCAG contrast ratio of two opaque colours, 1 to 21."""
-    la, lb = sorted((_luminance(a), _luminance(b)))
-    return (lb + 0.05) / (la + 0.05)
-
-
-def _luminance(c: QColor) -> float:
-    def linear(v: float) -> float:
-        return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
-
-    return (0.2126 * linear(c.redF()) + 0.7152 * linear(c.greenF())
-            + 0.0722 * linear(c.blueF()))
 
 
 # -- style sheets -------------------------------------------------------------
@@ -340,7 +354,7 @@ def file_icon(path) -> QIcon:
     def again() -> QIcon:
         return file_icon(path)
 
-    if _mode == DARK:
+    if is_dark():
         return _issue(QIcon(str(path)), again)
     sibling = path.with_name(f"{path.stem}-light{path.suffix}")
     if sibling.is_file():
@@ -381,8 +395,8 @@ def refresh() -> None:
 
 def darkened_if_lost(image: QImage) -> QImage | None:
     """``image`` with its pale pixels darkened when most of what it draws
-    has no contrast with the light toolbar; None when it reads as it is."""
-    paper = QColor(_ROLES["Window"][1])
+    has no contrast with a light toolbar; None when it reads as it is."""
+    paper = QColor(_ROLES["Window"][1] if is_dark() else _ground())
     image = image.convertToFormat(QImage.Format_ARGB32)
     pale: list[tuple[int, int, QColor]] = []
     ink = lost = 0.0
@@ -412,16 +426,28 @@ def _icon_again(icon: QIcon) -> QIcon | None:
 
 # -- applying -----------------------------------------------------------------
 
+def highlight() -> str:
+    """The ground of a selected row: the accent, dark enough for white."""
+    shade = (ACCENTS[_accent][2] or
+             (_desktop_accent.name() if _desktop_accent else ACCENTS[GREEN][2]))
+    return schemes.readable(shade, False, 4.6, "#ffffff")
+
+
 def palette(theme: str) -> QPalette:
     """The application palette of a theme."""
     column = 0 if theme == DARK else 1
     result = QPalette()
-    for role, values in _ROLES.items():
-        if values[column]:
-            result.setColor(getattr(QPalette, role), QColor(values[column]))
+    own = theme in schemes.SCHEMES
+    colours = (schemes.roles(theme) if own else
+               {role: values[column] for role, values in _ROLES.items()})
+    off = schemes.disabled(theme) if own else _DISABLED[column]
+    for role, colour in colours.items():
+        result.setColor(getattr(QPalette, role), QColor(colour))
+    # what is selected wears the accent, under white text on every theme
+    result.setColor(QPalette.Highlight, QColor(highlight()))
     for role in _DISABLED_ROLES:
         result.setColor(QPalette.Disabled, getattr(QPalette, role),
-                        QColor(_DISABLED[column]))
+                        QColor(off))
     return result
 
 
@@ -450,6 +476,29 @@ class ChromeStyle(QProxyStyle):
         if metric == QStyle.PM_ToolBarHandleExtent:
             return self._GRIP_EXTENT
         return super().pixelMetric(metric, option, widget)
+
+    def drawControl(self, element, option, painter, widget=None):  # noqa: N802
+        # a scheme paints its bars in a shade of their own; Dark and Light
+        # keep Fusion's
+        if _mode in schemes.SCHEMES:
+            if element == QStyle.CE_ToolBar:
+                painter.fillRect(option.rect, color("bar"))
+                return
+            if element == QStyle.CE_MenuBarEmptyArea:
+                painter.fillRect(option.rect, color("title_bg"))
+                return
+            if element == QStyle.CE_MenuBarItem and isinstance(widget, QMenuBar):
+                painter.fillRect(option.rect, color("title_bg"))
+                if option.state & QStyle.State_Selected:
+                    painter.fillRect(option.rect, color("selected"))
+                self.drawItemText(
+                    painter, option.rect,
+                    Qt.AlignCenter | Qt.TextShowMnemonic | Qt.TextDontClip
+                    | Qt.TextSingleLine, option.palette,
+                    bool(option.state & QStyle.State_Enabled), option.text,
+                    QPalette.ButtonText)
+                return
+        super().drawControl(element, option, painter, widget)
 
     def drawPrimitive(self, element, option, painter, widget=None):  # noqa: N802
         if element in (QStyle.PE_IndicatorToolBarHandle,
@@ -480,6 +529,24 @@ class ChromeStyle(QProxyStyle):
             painter.restore()
             return
         super().drawPrimitive(element, option, painter, widget)
+        if element in (QStyle.PE_IndicatorCheckBox,
+                       QStyle.PE_IndicatorItemViewItemCheck,
+                       QStyle.PE_IndicatorRadioButton) and is_dark():
+            # Fusion's outline is darker than the ground: an empty box was
+            # a hole nobody saw on a dark theme
+            line = color("toggle_off")
+            if not option.state & QStyle.State_Enabled:
+                line.setAlpha(110)
+            painter.save()
+            painter.setRenderHint(QPainter.Antialiasing, True)
+            painter.setPen(QPen(line, 1.0))
+            painter.setBrush(Qt.NoBrush)
+            box = QRectF(option.rect).adjusted(0.5, 0.5, -0.5, -0.5)
+            if element == QStyle.PE_IndicatorRadioButton:
+                painter.drawEllipse(box)
+            else:
+                painter.drawRoundedRect(box, 2, 2)
+            painter.restore()
 
 
 def _in_toolbar(widget) -> bool:
@@ -532,9 +599,9 @@ def _show(new: str) -> None:
     if app is None:
         return
     _choice = new
-    app.styleHints().setColorScheme({
-        DARK: Qt.ColorScheme.Dark, LIGHT: Qt.ColorScheme.Light,
-        SYSTEM: Qt.ColorScheme.Unknown}[new])        # Unknown: the desktop's
+    app.styleHints().setColorScheme(
+        Qt.ColorScheme.Unknown if new == SYSTEM       # Unknown: the desktop's
+        else Qt.ColorScheme.Dark if is_dark(new) else Qt.ColorScheme.Light)
     _mode = _resolve(new)
     app.setPalette(palette(_mode))
     _redress(app)

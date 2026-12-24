@@ -193,10 +193,11 @@ class AssistantPanel(QWidget):
 
     def theme_changed(self) -> None:
         """The colours already in the conversation follow the theme."""
-        other = theme.LIGHT if theme.is_dark() else theme.DARK
         html = self.log.toHtml()
         for token in ("ai_error", "aside"):
-            html = html.replace(theme.value(token, other), theme.value(token))
+            for other in theme.THEMES:
+                html = html.replace(theme.value(token, other),
+                                    theme.value(token))
         self.log.setHtml(html)
 
     def _set_busy(self, busy: bool) -> None:

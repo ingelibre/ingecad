@@ -416,10 +416,9 @@ class OptionsDialog(QDialog):
         from views.startup_dialog import SETTING_SHOW
 
         form = self._section("interface", "appearance", tr("Appearance"))
-        self.theme = self._combo(((tr("Dark"), theme.DARK),
-                                  (tr("Light"), theme.LIGHT),
-                                  (tr("Follow the system"), theme.SYSTEM)),
-                                 theme.choice())
+        self.theme = self._combo(
+            ((tr(label), key) for key, label in theme.LABELS.items()),
+            theme.choice())
         self.theme.setToolTip(
             tr("The colors of menus, toolbars, panels and dialogs. The "
                "drawing area keeps its own background: Colors..."))
