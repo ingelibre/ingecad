@@ -177,7 +177,7 @@ def test_a_change_reaches_what_is_already_on_screen(window, qapp):
     table = win._layers_panel.table
 
     def grounds() -> dict[str, float]:
-        return {"command line": _ground(win.command_line.input),
+        return {"command line": _ground(win.command_line.box),
                 "drawing tabs": _ground(win._file_tabs),
                 "toggle": _ground(win._mode_buttons["osnap"]),
                 "search box": _ground(win._layers_panel.search),

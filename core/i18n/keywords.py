@@ -111,6 +111,25 @@ def options(source: str, translation: str | None = None) -> list[Option]:
     return out
 
 
+def shown_options(prompt: str) -> tuple[str, list[tuple[str, str]], str]:
+    """A prompt as the user reads it, in pieces: the text before its
+    ``[...]`` list, the options as (words, what typing them takes), and the
+    text after ("<default>:"). For a command line whose options can be
+    clicked: what it submits is what :func:`match` accepts."""
+    found = _BRACKET.search(prompt)
+    if found is None:
+        return prompt.strip(), [], ""
+    shown = []
+    for part in _split(found.group(1)):
+        hint = _HINT.search(part)
+        word = _HINT.sub("", part).strip()
+        key = hint.group(1) if hint else (part if part == "?"
+                                          else _capital_key(word))
+        if key:
+            shown.append((word or part, _fold(key)))
+    return prompt[:found.start()].strip(), shown, prompt[found.end():].strip()
+
+
 def match(text: str, source: str, translation: str | None = None) -> str | None:
     """The English key ``text`` selects in ``source``, or None.
 

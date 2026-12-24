@@ -2338,6 +2338,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         self.command_line.input.tab_handler = self._on_tab
         self.command_line.input.completion_check = (
             lambda: self.tools.tool is None)
+        self.command_line.running_check = self._running_command
         # F2: the classic expanded text window (command history).
         from PySide6.QtGui import QShortcut
         QShortcut(QKeySequence("F2"), self, self._toggle_text_window)
@@ -2350,6 +2351,15 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
             shortcut.activated.connect(self._on_free_key)
         self.command_line.echo(tr("IngeCAD — type a command (L, C, Z, ...)"))
         self._build_mode_toggles()
+
+    def _running_command(self):
+        """The running command's name for the command line, None if there
+        is none."""
+        if self.tools.tool is not None:
+            return self.tools.tool.name
+        if self.dispatcher.pending_prompt is not None:
+            return self.dispatcher.last_command
+        return None
 
     def _on_tab(self, text: str, backwards: bool) -> bool:
         """Tab or Shift+Tab, offered to the running tool with the text
@@ -2416,6 +2426,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         if self.tools.on_text(text):
             return
         self.dispatcher.submit(text)
+        self.command_line.refresh_running()
 
     def _run_transparent(self, body: str) -> None:
         from core import aliases as aliases_mod
@@ -2494,6 +2505,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
             self.viewport.stop_pan_mode()
         self.tools.cancel()
         self.dispatcher.cancel()
+        self.command_line.refresh_running()
 
     def _cmd_pan(self, *args) -> None:
         """Interactive PAN: open hand, left-drag pans, Esc/right-click ends."""

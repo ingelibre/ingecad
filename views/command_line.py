@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Marco Sumari Tellez and IngeCAD contributors.
-"""Classic AutoCAD command window: history above, prompt below.
+"""The classic command window, drawn as one panel: the history above, and
+below it a single box with the running command, its prompt, its options --
+which can be clicked -- and what is being typed.
 
 Muscle-memory semantics live here: Space and Enter both execute, Enter on
 an empty prompt repeats the last command (the dispatcher handles that),
@@ -9,30 +11,133 @@ names and aliases.
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, Qt, Signal
-from PySide6.QtGui import QFont, QKeyEvent
+import re
+from functools import partial
+
+from PySide6.QtCore import QEvent, QSize, Qt, Signal
+from PySide6.QtGui import (
+    QFont,
+    QKeyEvent,
+    QSyntaxHighlighter,
+    QTextCharFormat,
+)
 from PySide6.QtWidgets import (
     QCompleter,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
     QLineEdit,
     QPlainTextEdit,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
 from core.i18n import tr
+from core.i18n.keywords import shown_options
 from views import theme
 
 _STYLE = """
-CommandLine QPlainTextEdit, CommandLine QLineEdit {
-    background: @well;
+CommandLine { background: @panel; }
+CommandLine QPlainTextEdit {
+    background: transparent;
     color: @text_well;
+    border: none;
+    font-family: "Cascadia Mono", "Consolas", "DejaVu Sans Mono", monospace;
+}
+CommandLine QScrollBar:vertical {
+    background: transparent;
+    border: none;
+    width: 8px;
+    margin: 0;
+}
+CommandLine QScrollBar::handle:vertical {
+    background: @grip;
+    border-radius: 3px;
+    min-height: 18px;
+    margin: 0 1px;
+}
+CommandLine QScrollBar::add-line:vertical,
+CommandLine QScrollBar::sub-line:vertical { height: 0; }
+CommandLine QScrollBar::add-page:vertical,
+CommandLine QScrollBar::sub-page:vertical { background: transparent; }
+QFrame#command_box {
+    background: @well;
     border: 1px solid @border;
-    font-family: monospace;
+    border-radius: 6px;
 }
-CommandLine QLineEdit {
-    padding: 3px 6px;
+QFrame#command_box[typing="true"] { border-color: @icon_accent; }
+QFrame#command_box QLineEdit {
+    background: transparent;
+    color: @text_well;
+    border: none;
+    padding: 5px 2px;
+    font-family: "Cascadia Mono", "Consolas", "DejaVu Sans Mono", monospace;
 }
+QLabel#command_mark { color: @icon_accent; font-size: 17px; font-weight: bold; }
+QLabel#command_name { color: @icon_accent; font-weight: bold; }
+QLabel#command_prompt { color: @text_well; }
+QToolButton#command_option {
+    color: @text_well;
+    background: @menu_button;
+    border: 1px solid @border;
+    border-radius: 4px;
+    padding: 1px 7px;
+}
+QToolButton#command_option:hover { border-color: @icon_accent; }
+QToolButton#command_option:pressed { background: @menu_button_pressed; }
 """
+
+
+class _HistoryColors(QSyntaxHighlighter):
+    """The history's text, untouched, read at a glance: "Command:" steps
+    back, the command stands out and so do a prompt's options."""
+
+    _OPTIONS = re.compile(r"\[[^\]]+\]")
+
+    def highlightBlock(self, text: str) -> None:  # noqa: N802
+        prefix = f"{tr('Command')}:"
+        if text.startswith(prefix):
+            self.setFormat(0, len(prefix), theme.color("note"))
+            name = QTextCharFormat()
+            name.setForeground(theme.color("icon_accent"))
+            name.setFontWeight(QFont.Bold)
+            self.setFormat(len(prefix), len(text) - len(prefix), name)
+            return
+        for found in self._OPTIONS.finditer(text):
+            self.setFormat(found.start(), len(found.group()),
+                           theme.color("icon_accent"))
+
+
+def _option_text(words: str, key: str) -> str:
+    """"Close  C": the option and the letters that type it. The capitals
+    that mark them in a prompt ("mOdo") are not needed beside them."""
+    if words.upper() == key:
+        return words
+    if any(c.islower() for c in words):
+        words = words[:1].upper() + words[1:].lower()
+    return f"{words}  {key}"
+
+
+class _PromptLabel(QLabel):
+    """A prompt that gives way when the window is narrow: cut at the end,
+    whole in its tooltip and in the history."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self._whole = ""
+        self.setObjectName("command_prompt")
+
+    def show_text(self, text: str) -> None:
+        self._whole = text
+        self.setToolTip(text)
+
+    def fit(self, room: int) -> int:
+        """Take at most ``room`` pixels; returns those taken."""
+        text = self.fontMetrics().elidedText(self._whole, Qt.ElideRight, room)
+        self.setText(text)
+        self.setVisible(bool(text))
+        return self.sizeHint().width() if text else 0
 
 
 class _PromptEdit(QLineEdit):
@@ -166,6 +271,22 @@ class _PromptEdit(QLineEdit):
         return not self.raw_text_check()
 
 
+class _History(QPlainTextEdit):
+    """Four lines tall unless the user drags the canvas's edge for more."""
+
+    def _tall(self, lines: int) -> int:
+        self.ensurePolished()                  # the font is the style sheet's
+        # a line of text is up to one pixel over the font's spacing, and one
+        # that only half fits is left blank
+        return lines * (self.fontMetrics().lineSpacing() + 1) + 14
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(400, self._tall(4))
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return QSize(120, self._tall(2))
+
+
 class CommandLine(QWidget):
     """History + prompt, docked at the bottom of the main window."""
 
@@ -179,13 +300,42 @@ class CommandLine(QWidget):
         self.setObjectName("CommandLine")
         theme.style(self, _STYLE)
 
-        self.history = QPlainTextEdit(self)
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        self.history = _History(self)
         self.history.setReadOnly(True)
         self.history.setMaximumBlockCount(500)
-        self.history.setFixedHeight(72)
         self.history.setFocusPolicy(Qt.NoFocus)
 
-        self.input = _PromptEdit(self)
+        self._colors = _HistoryColors(self.history.document())
+
+        self.box = QFrame(self)
+        self.box.setObjectName("command_box")
+        self.input = _PromptEdit(self.box)
+        self.input.setFrame(False)
+        self.input.installEventFilter(self)
+        mark = QLabel("›", self.box)
+        mark.setObjectName("command_mark")
+        self._name = QLabel(self.box)
+        self._name.setObjectName("command_name")
+        self._prompt = _PromptLabel(self.box)
+        #: the running prompt's options, a button each
+        self.option_buttons: list[QToolButton] = []
+        self._shown = ("", "")
+        self._last_prompt = ""
+        #: the running command's name, or None at the Command: prompt
+        self.running_check = lambda: None
+        row = QHBoxLayout(self.box)
+        row.setContentsMargins(9, 0, 6, 0)
+        row.setSpacing(6)
+        row.addWidget(mark)
+        row.addWidget(self._name)
+        row.addWidget(self._prompt)
+        self._options = QHBoxLayout()
+        self._options.setSpacing(4)
+        row.addLayout(self._options)
+        row.addWidget(self.input, 1)
+        self._name.hide()
+        self._prompt.hide()
         self.input.setPlaceholderText(tr("Type a command"))
         self.input.submitted.connect(self.submitted)
         self.input.cancelled.connect(self.cancelled)
@@ -200,10 +350,82 @@ class CommandLine(QWidget):
                 lambda pos, w=widget: self._context_menu(w, pos))
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(1)
-        layout.addWidget(self.history)
-        layout.addWidget(self.input)
+        layout.setContentsMargins(6, 3, 6, 5)
+        layout.setSpacing(3)
+        layout.addWidget(self.history, 1)
+        layout.addWidget(self.box)
+
+    # -- the running command ----------------------------------------------------
+    def show_running(self, name: str, prompt: str) -> None:
+        """What runs and what it asks, inside the typing box; both empty at
+        the Command: prompt."""
+        if (name, prompt) == self._shown:
+            return
+        self._shown = (name, prompt)
+        head, options, _tail = shown_options(prompt)
+        self._name.setText(name)
+        self._name.setVisible(bool(name))
+        self._prompt.show_text(head.rstrip(":").rstrip())
+        for button in self.option_buttons:
+            self._options.removeWidget(button)
+            button.hide()
+            button.deleteLater()
+        self.option_buttons = []
+        for words, key in options:
+            button = QToolButton(self.box)
+            button.setObjectName("command_option")
+            button.setText(_option_text(words, key))
+            button.setToolTip(f"{words} ({key})")
+            button.setFocusPolicy(Qt.NoFocus)
+            button.setCursor(Qt.PointingHandCursor)
+            button.clicked.connect(partial(self._choose, key))
+            self._options.addWidget(button)
+            self.option_buttons.append(button)
+        self.input.setPlaceholderText(
+            "" if name or prompt else tr("Type a command"))
+        self._fit_row()
+
+    def refresh_running(self) -> None:
+        name = self.running_check()
+        if name is None:
+            self.show_running("", "")
+        else:
+            self.show_running(name, self._last_prompt)
+
+    def _choose(self, key: str, _checked: bool = False) -> None:
+        """An option clicked is that option typed."""
+        self.input.clear()
+        self.submitted.emit(key)
+
+    def _fit_row(self) -> None:
+        """The typing keeps its room: the options that do not fit are left
+        to the keyboard (the history lists them all), then the prompt is
+        cut."""
+        room = self.width() - self._name.sizeHint().width() - 170
+        taken = 0
+        for button in self.option_buttons:
+            taken += button.sizeHint().width() + 4
+            button.setVisible(taken <= room * 0.7)
+        used = sum(b.sizeHint().width() + 4 for b in self.option_buttons
+                   if not b.isHidden())
+        self._prompt.fit(max(0, room - used))
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._fit_row()
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if watched is self.input and event.type() in (QEvent.FocusIn,
+                                                      QEvent.FocusOut):
+            self.box.setProperty(
+                "typing", "true" if event.type() == QEvent.FocusIn else "false")
+            self.box.style().unpolish(self.box)
+            self.box.style().polish(self.box)
+        return super().eventFilter(watched, event)
+
+    def theme_changed(self) -> None:
+        """views.theme's hook: the history's colours are painted in it."""
+        self._colors.rehighlight()
 
     def set_completions(self, names: list[str]) -> None:
         """Offer ``names`` as completions. Called again whenever commands
@@ -232,6 +454,7 @@ class CommandLine(QWidget):
         self.echo(text)
         self._prompt_open = True
         self._last_prompt = text
+        self.refresh_running()
 
     def forget_prompt(self) -> None:
         """The running command is over: its last prompt must not come back
@@ -239,6 +462,7 @@ class CommandLine(QWidget):
         message was printed after it)."""
         self._prompt_open = False
         self._last_prompt = ""
+        self.refresh_running()
 
     def echo_input(self, text: str) -> None:
         self.forget_prompt()                  # a new command starts afresh
