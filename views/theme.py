@@ -35,16 +35,16 @@ CHOICES = (DARK, LIGHT, SYSTEM)
 #: token: (dark, light). A dark value is what the interface always had.
 _TOKENS: dict[str, tuple[str, str]] = {
     # -- surfaces
-    "panel": ("#26262a", "#f2f3f5"),          # a sidebar panel
-    "well": ("#1e1e22", "#ffffff"),           # lists, inputs, the command line
-    "well_alt": ("#232327", "#f5f7f9"),       # every other row of a list
-    "header": ("#2d2d31", "#e4e7ea"),         # a table's header
-    "strip": ("#1e1e22", "#dfe2e6"),          # behind the drawing tabs
-    "selected": ("#35424f", "#cfe0f1"),       # a chosen item, a pressed toggle
+    "panel": ("#222933", "#edeef0"),          # a sidebar panel
+    "well": ("#1b2028", "#fbfbfc"),           # lists, inputs, the command line
+    "well_alt": ("#1f252e", "#f4f5f6"),       # every other row of a list
+    "header": ("#29303a", "#e5e7ea"),         # a table's header
+    "strip": ("#1b2028", "#dadce0"),          # behind the drawing tabs
+    "selected": ("#2a4a6b", "#cfe0f1"),       # a chosen item, a pressed toggle
     "text_selected": ("#ffffff", "#12263a"),  # on "selected"
-    "hover": ("#3a3940", "#d5d9de"),
-    "border": ("#3a3940", "#c3c7cd"),
-    "row_line": ("#2f2f34", "#e4e6e9"),
+    "hover": ("#333a45", "#dadce0"),
+    "border": ("#343a44", "#cccfd4"),
+    "row_line": ("#29303a", "#e5e7ea"),
     "frame": ("#444444", "#b4b9c0"),          # around a preview
     # -- text
     "text_well": ("#d8d8d8", "#1f2124"),
@@ -62,23 +62,23 @@ _TOKENS: dict[str, tuple[str, str]] = {
     "ai_error": ("#d9534f", "#b3261e"),
     "card_note": ("palette(mid)", "#5a6169"),
     # -- title bar
-    "title_bg": ("#201f24", "#dfe2e6"),
+    "title_bg": ("#1b2028", "#dadce0"),
     "title_text": ("#c8c8c8", "#2b2d31"),
-    "title_hover": ("#3a3940", "#cbd0d6"),
+    "title_hover": ("#333a45", "#cccfd4"),
     "title_close": ("#b0343c", "#b0343c"),
     "title_close_text": ("#ffffff", "#ffffff"),
     # -- drawing and layout tabs
-    "tab_bg": ("#2a2a2e", "#e9ebee"),
-    "tab_border": ("#3a3a42", "#c3c7cd"),
+    "tab_bg": ("#222933", "#e5e7ea"),
+    "tab_border": ("#343a44", "#cccfd4"),
     "tab_text": ("#9a9a9a", "#555b63"),
     "tab_hover": ("#d0d0d0", "#1f2124"),
     "tab_on": ("#f0f0f0", "#14161a"),
     # -- status bar
     "toggle_off": ("#6a6a6a", "#70767e"),
     "toggle_on": ("#e8e8e8", "#12263a"),
-    "toggle_hover": ("#4a4a52", "#b4b9c0"),
-    "toggle_border": ("#4a5a6a", "#7fa3c7"),
-    "menu_button": ("#2f3a45", "#dbe6f1"),
+    "toggle_hover": ("#485462", "#b2b6bc"),
+    "toggle_border": ("#5b6676", "#7fa3c7"),
+    "menu_button": ("#29303a", "#e5e7ea"),
     "menu_button_hover": ("#3d5063", "#c5d8ea"),
     "menu_button_pressed": ("#4a6480", "#aac6e1"),
     "menu_button_border": ("#6a8aa8", "#4d7ba8"),
@@ -107,7 +107,7 @@ _TOKENS: dict[str, tuple[str, str]] = {
     "sample": ("#dcdcdc", "#2b2d31"),
     "sample_table": ("#ebebeb", "#2b2d31"),
     # -- icons: the primary geometry, the second object, and the few others
-    "icon": ("#f0f4f6", "#2f343a"),
+    "icon": ("#d9dce1", "#55595f"),
     "icon_accent": ("#8fb8d8", "#2a74b0"),
     "icon_rubber": ("#e3c26e", "#d9a92f"),
     "icon_rubber_tip": ("#d86b62", "#c0483e"),
@@ -123,27 +123,27 @@ _TOKENS: dict[str, tuple[str, str]] = {
 #: QPalette roles every widget without a style sheet draws with. Roles left
 #: out of the dark column are the style's own, as they always were.
 _ROLES: dict[str, tuple[str, str]] = {
-    "Window": ("#2d2d30", "#f2f3f5"),
-    "WindowText": ("#e0e0e0", "#1f2124"),
-    "Base": ("#252528", "#ffffff"),
-    "AlternateBase": ("#2d2d30", "#f2f3f5"),
-    "Text": ("#e0e0e0", "#1f2124"),
-    "PlaceholderText": ("#808080", "#70767e"),
-    "Button": ("#2d2d30", "#eceef1"),
-    "ButtonText": ("#e0e0e0", "#1f2124"),
+    "Window": ("#222933", "#edeef0"),
+    "WindowText": ("#dde2e8", "#14161a"),
+    "Base": ("#1b2028", "#fbfbfc"),
+    "AlternateBase": ("#222933", "#f4f5f6"),
+    "Text": ("#dde2e8", "#14161a"),
+    "PlaceholderText": ("#6c7581", "#80848a"),
+    "Button": ("#29303a", "#e5e7ea"),
+    "ButtonText": ("#dde2e8", "#14161a"),
     "BrightText": ("#ff6060", "#b3261e"),
-    "ToolTipBase": ("#3a3a3d", "#ffffff"),
-    "ToolTipText": ("#e0e0e0", "#1f2124"),
+    "ToolTipBase": ("#333a45", "#f8f8f9"),
+    "ToolTipText": ("#f0f3f7", "#14161a"),
     "Highlight": ("#2a5d8f", "#2a5d8f"),
     "HighlightedText": ("#ffffff", "#ffffff"),
     "Link": ("#4aa3e0", "#0b62a8"),
-    "Light": ("", "#ffffff"),
-    "Midlight": ("", "#d5d9de"),
-    "Mid": ("", "#b8bdc4"),
-    "Dark": ("", "#9aa0a8"),
-    "Shadow": ("", "#6c7178"),
+    "Light": ("#343a44", "#f8f8f9"),
+    "Midlight": ("#29303a", "#dadce0"),
+    "Mid": ("#29303a", "#cccfd4"),
+    "Dark": ("#1b2028", "#b2b6bc"),
+    "Shadow": ("#0a0c0f", "#7a7e85"),
 }
-_DISABLED = ("#808080", "#8a8f96")
+_DISABLED = ("#6c7581", "#a0a3a8")
 _DISABLED_ROLES = ("WindowText", "Text", "ButtonText", "HighlightedText")
 
 _mode = DARK

@@ -39,13 +39,42 @@ def toolbar_icon_size() -> int:
     return size if size in TOOLBAR_SIZES else SIZE
 
 
-#: Pixels per drawing unit of the pixmap being painted (see command_icon).
+#: Pixels per drawing unit of the pixmap being painted (see _render).
 _density = 1
+
+#: How thick the lines show, against the widths the drawings are written
+#: with: 1.4 reads as about one pixel at 24 px -- fine lines, as IngeTrazo's.
+STROKE = 0.75
+#: Optical size in drawing units: the side of the square every drawing is
+#: matched to by area, so a line, a circle and a filled eraser read as one
+#: even row. Long drawings reach the margin with their long side.
+_OPTICAL = 20.5
+_MARGIN = 0.75
+#: Ink a typical outline lays in its box; solid drawings look bigger at the
+#: same size and are taken down a little, thin ones up.
+_INK_REF = 0.24
+_INK_RANGE = (0.82, 1.05)
+
+#: (scale, dx, dy) the drawing in progress is painted with.
+_fit = (1.0, 0.0, 0.0)
+_fits: dict[str, tuple[float, float, float]] = {}
+
+
+class _Pen(QPen):
+    """A pen whose width is written in drawing units and thinned by
+    STROKE; the optical fit grows the drawing, not its lines."""
+
+    def __init__(self, *args):
+        if len(args) >= 2 and isinstance(args[1], (int, float)):
+            args = (args[0], args[1] * STROKE / _fit[0], *args[2:])
+        super().__init__(*args)
+        self.setCapStyle(Qt.RoundCap)
+        self.setJoinStyle(Qt.RoundJoin)
 
 
 def _pen(p: QPainter, color: QColor, width: float = 1.4,
          style=Qt.SolidLine) -> None:
-    pen = QPen(color, width, style)
+    pen = _Pen(color, width, style)
     pen.setCapStyle(Qt.RoundCap)
     p.setPen(pen)
 
@@ -64,7 +93,7 @@ def _tip(p: QPainter, x: float, y: float, ang: float, size: float = 4.5,
     ])
     p.save()
     colour = color or _ink("icon_accent")
-    p.setPen(QPen(colour, 1.0))
+    p.setPen(_Pen(colour, 1.0))
     p.setBrush(QBrush(colour))
     p.drawPolygon(poly)
     p.restore()
@@ -82,12 +111,15 @@ def _shaft(p: QPainter, x0: float, y0: float, x1: float, y1: float,
 
 
 def _canvas() -> tuple[QPixmap, QPainter]:
-    pm = QPixmap(SIZE * _density, SIZE * _density)
+    pm = QPixmap(round(SIZE * _density), round(SIZE * _density))
     pm.fill(Qt.transparent)
     p = QPainter(pm)
-    p.scale(_density, _density)
     p.setRenderHint(QPainter.Antialiasing)
-    pen = QPen(_ink("icon"), 1.4)
+    p.scale(_density, _density)
+    scale, dx, dy = _fit
+    p.translate(dx, dy)
+    p.scale(scale, scale)
+    pen = _Pen(_ink("icon"), 1.4)
     pen.setCapStyle(Qt.RoundCap)
     p.setPen(pen)
     return pm, p
@@ -95,7 +127,7 @@ def _canvas() -> tuple[QPixmap, QPainter]:
 
 def _node(p: QPainter, x: float, y: float) -> None:
     p.save()
-    p.setPen(QPen(_ink("icon_accent"), 1.0))
+    p.setPen(_Pen(_ink("icon_accent"), 1.0))
     p.setBrush(QBrush(_ink("icon_accent")))
     p.drawRect(QRectF(x - 1.4, y - 1.4, 2.8, 2.8))
     p.restore()
@@ -193,7 +225,7 @@ def _mtext():
     f.setBold(True)
     p.setFont(f)
     p.drawText(QRectF(2, 1, SIZE, SIZE), Qt.AlignLeft | Qt.AlignVCenter, "A")
-    p.setPen(QPen(_ink("icon"), 1.0))
+    p.setPen(_Pen(_ink("icon"), 1.0))
     for y in (14, 18, 22):
         p.drawLine(4, y, 20, y)
     p.end()
@@ -449,11 +481,11 @@ def _pedit():
     p.drawPolyline(QPolygonF([QPointF(*xy) for xy in
                               ((3, 18), (9, 8), (15, 15), (21, 5))]))
     p.save()
-    p.setPen(QPen(_ink("icon"), 1.0))
+    p.setPen(_Pen(_ink("icon"), 1.0))
     p.setBrush(Qt.NoBrush)
     for x, y in ((3, 18), (15, 15), (21, 5)):
         p.drawRect(QRectF(x - 1.8, y - 1.8, 3.6, 3.6))
-    p.setPen(QPen(_ink("icon_accent"), 1.0))
+    p.setPen(_Pen(_ink("icon_accent"), 1.0))
     p.setBrush(QBrush(_ink("icon_accent")))
     p.drawRect(QRectF(9 - 2.1, 8 - 2.1, 4.2, 4.2))  # the one being edited
     p.restore()
@@ -465,7 +497,7 @@ def _hatch():
     pm, p = _canvas()
     p.drawRect(QRectF(4, 4, 16, 16))                 # the boundary
     p.save()
-    p.setPen(QPen(_ink("icon_accent"), 1.2))
+    p.setPen(_Pen(_ink("icon_accent"), 1.2))
     for i in range(4):                               # ANSI31-style diagonals
         offset = 4 + i * 4
         p.drawLine(QPointF(4, 4 + offset), QPointF(4 + offset, 4))
@@ -514,7 +546,7 @@ def _measure():
     pm, p = _canvas()
     p.drawLine(3, 12, 21, 12)
     p.save()
-    p.setPen(QPen(_ink("icon_accent"), 1.2))
+    p.setPen(_Pen(_ink("icon_accent"), 1.2))
     for x in (8, 13):                                # fixed step, remainder
         p.drawLine(QPointF(x, 9), QPointF(x, 15))
     p.restore()
@@ -533,7 +565,7 @@ def _spline():
     path.quadTo(18, 7.5, 20, 5)
     p.drawPath(path)
     p.save()
-    p.setPen(QPen(_ink("icon_accent"), 1.2))
+    p.setPen(_Pen(_ink("icon_accent"), 1.2))
     for x, y in ((4, 19), (11, 14.6), (20, 5)):
         p.drawRect(QRectF(x - 1.4, y - 1.4, 2.8, 2.8))
     p.restore()
@@ -596,7 +628,7 @@ def _open():
     p.drawLine(11, 9, 18, 9)
     p.drawLine(18, 9, 18, 12)
     p.save()
-    p.setPen(QPen(_ink("icon_accent"), 1.4))                     # open front flap
+    p.setPen(_Pen(_ink("icon_accent"), 1.4))                     # open front flap
     p.drawLine(3, 19, 7, 12)
     p.drawLine(7, 12, 21, 12)
     p.drawLine(21, 12, 17, 19)
@@ -622,7 +654,7 @@ def _save():
     p.drawRect(QRectF(9, 4, 7, 5))                   # shutter
     p.drawRect(QRectF(7, 13, 10, 7))                 # label
     p.save()
-    p.setPen(QPen(_ink("icon_accent"), 1.2))
+    p.setPen(_Pen(_ink("icon_accent"), 1.2))
     p.drawLine(9, 16, 15, 16)                        # a written line
     p.restore()
     p.end()
@@ -634,7 +666,7 @@ def _zoom_previous():
     pm, p = _canvas()
     _magnifier(p)
     p.save()
-    p.setPen(QPen(_ink("icon_accent"), 1.4))
+    p.setPen(_Pen(_ink("icon_accent"), 1.4))
     p.drawLine(13, 10, 7, 10)                        # arrow back
     p.drawLine(7, 10, 10, 7)
     p.drawLine(7, 10, 10, 13)
@@ -650,7 +682,7 @@ def _plotprint():
     p.drawLine(8, 4, 16, 4)
     p.drawLine(16, 4, 16, 9)
     p.save()
-    p.setPen(QPen(_ink("icon_accent"), 1.4))
+    p.setPen(_Pen(_ink("icon_accent"), 1.4))
     p.drawLine(8, 17, 8, 21)                         # sheet out
     p.drawLine(8, 21, 16, 21)
     p.drawLine(16, 21, 16, 17)
@@ -691,7 +723,7 @@ def _copyclip():
     pm, p = _canvas()
     _sheet(p, 4, 6, 10, 14, 3)
     p.save()
-    p.setPen(QPen(_ink("icon_accent"), 1.4))
+    p.setPen(_Pen(_ink("icon_accent"), 1.4))
     _sheet(p, 10, 3, 10, 14, 3)
     p.restore()
     p.end()
@@ -703,7 +735,7 @@ def _pasteclip():
     p.drawRect(QRectF(4, 4, 14, 17))                 # clipboard
     p.drawRect(QRectF(8, 2, 6, 4))                   # clip
     p.save()
-    p.setPen(QPen(_ink("icon_accent"), 1.4))
+    p.setPen(_Pen(_ink("icon_accent"), 1.4))
     _sheet(p, 10, 9, 10, 12, 3)                      # the pasted sheet
     p.restore()
     p.end()
@@ -719,7 +751,7 @@ def _zoom_extents():
     pm, p = _canvas()
     _magnifier(p)
     p.save()
-    p.setPen(QPen(_ink("icon_accent"), 1.2))
+    p.setPen(_Pen(_ink("icon_accent"), 1.2))
     for dx, dy in ((-3, 0), (3, 0), (0, -3), (0, 3)):    # outward arrows
         p.drawLine(QPointF(10, 10), QPointF(10 + dx, 10 + dy))
     p.restore()
@@ -731,7 +763,7 @@ def _zoom_window():
     pm, p = _canvas()
     _magnifier(p)
     p.save()
-    p.setPen(QPen(_ink("icon_accent"), 1.2))
+    p.setPen(_Pen(_ink("icon_accent"), 1.2))
     p.drawRect(QRectF(7, 7, 6, 6))
     p.restore()
     p.end()
@@ -783,7 +815,7 @@ def draw_hand(p: QPainter, closed: bool, ink: QColor, fill=None,
               width: float = 1.3) -> None:
     """:func:`hand_shape` stroked in ``ink`` (and filled, if given)."""
     path, creases = hand_shape(closed)
-    pen = QPen(ink, width)
+    pen = _Pen(ink, width)
     pen.setJoinStyle(Qt.RoundJoin)
     pen.setCapStyle(Qt.RoundCap)
     p.save()
@@ -807,7 +839,7 @@ def _chevron(pointing_right: bool):
     # The sidebar handle's chevron: it points the way the sidebar will go
     # (right folds it away, left brings it back), as in IngeTrazo.
     pm, p = _canvas()
-    pen = QPen(_ink("icon"), 3.0)
+    pen = _Pen(_ink("icon"), 3.0)
     pen.setCapStyle(Qt.RoundCap)
     pen.setJoinStyle(Qt.RoundJoin)
     p.setPen(pen)
@@ -835,7 +867,7 @@ def _draw_layers(p: QPainter) -> None:
     for i, y in enumerate((6, 11, 16)):
         if i == 1:
             p.save()
-            p.setPen(QPen(_ink("icon_accent"), 1.4))
+            p.setPen(_Pen(_ink("icon_accent"), 1.4))
         p.drawPolygon(_layer_sheet(y))
         if i == 1:
             p.restore()
@@ -925,7 +957,7 @@ def _textstyle():
     f.setItalic(True)
     p.setFont(f)
     p.save()
-    p.setPen(QPen(_ink("icon_accent"), 1.2))
+    p.setPen(_Pen(_ink("icon_accent"), 1.2))
     p.drawText(QRectF(11, 4, 12, 18), Qt.AlignCenter, "A")
     p.restore()
     p.end()
@@ -938,7 +970,7 @@ def _block():
     p.drawLine(QPointF(7, 14), QPointF(13, 14))
     p.drawLine(QPointF(10, 11), QPointF(10, 17))
     p.save()
-    p.setPen(QPen(_ink("icon_accent"), 1.4))                     # "create": plus badge
+    p.setPen(_Pen(_ink("icon_accent"), 1.4))                     # "create": plus badge
     p.drawLine(QPointF(19, 4), QPointF(19, 10))
     p.drawLine(QPointF(16, 7), QPointF(22, 7))
     p.restore()
@@ -958,7 +990,7 @@ def _dim_arrows(p: QPainter, x1: float, x2: float, y: float) -> None:
 def _dimlinear():
     pm, p = _canvas()
     p.save()
-    p.setPen(QPen(_ink("icon_accent"), 1.4))
+    p.setPen(_Pen(_ink("icon_accent"), 1.4))
     p.drawLine(4, 6, 20, 6)                          # the measured edge
     p.restore()
     p.drawLine(4, 8, 4, 20)                          # extension lines
@@ -971,7 +1003,7 @@ def _dimlinear():
 def _dimaligned():
     pm, p = _canvas()
     p.save()
-    p.setPen(QPen(_ink("icon_accent"), 1.4))
+    p.setPen(_Pen(_ink("icon_accent"), 1.4))
     p.drawLine(3, 12, 15, 3)                         # slanted edge
     p.restore()
     p.drawLine(3, 12, 9, 20)                         # extension lines
@@ -986,7 +1018,7 @@ def _dimaligned():
 def _dimangular():
     pm, p = _canvas()
     p.save()
-    p.setPen(QPen(_ink("icon_accent"), 1.4))
+    p.setPen(_Pen(_ink("icon_accent"), 1.4))
     p.drawLine(4, 20, 20, 20)                        # the two legs
     p.drawLine(4, 20, 16, 6)
     p.restore()
@@ -998,7 +1030,7 @@ def _dimangular():
 def _dimarc():
     pm, p = _canvas()
     p.save()
-    p.setPen(QPen(_ink("icon_accent"), 1.4))
+    p.setPen(_Pen(_ink("icon_accent"), 1.4))
     p.drawArc(QRectF(5, 8, 14, 14), 20 * 16, 140 * 16)   # the arc
     p.restore()
     p.drawArc(QRectF(2, 3, 20, 20), 25 * 16, 130 * 16)   # dimension arc
@@ -1020,7 +1052,7 @@ def _dimordinate():
 def _dimradius():
     pm, p = _canvas()
     p.save()
-    p.setPen(QPen(_ink("icon_accent"), 1.4))
+    p.setPen(_Pen(_ink("icon_accent"), 1.4))
     p.drawEllipse(QPointF(10, 14), 8, 8)
     p.restore()
     p.drawLine(QPointF(10, 14), QPointF(21, 4))      # radius leader
@@ -1032,7 +1064,7 @@ def _dimradius():
 def _dimdiameter():
     pm, p = _canvas()
     p.save()
-    p.setPen(QPen(_ink("icon_accent"), 1.4))
+    p.setPen(_Pen(_ink("icon_accent"), 1.4))
     p.drawEllipse(QPointF(12, 12), 8, 8)
     p.restore()
     p.drawLine(QPointF(4, 20), QPointF(20, 4))       # through-diameter
@@ -1067,7 +1099,7 @@ def _dimcontinue():
 def _dimcenter():
     pm, p = _canvas()
     p.save()
-    p.setPen(QPen(_ink("icon_accent"), 1.4))
+    p.setPen(_Pen(_ink("icon_accent"), 1.4))
     p.drawEllipse(QPointF(12, 12), 8, 8)
     p.restore()
     p.drawLine(9, 12, 15, 12)                        # the center mark
@@ -1091,7 +1123,7 @@ def _dimtedit():
     f.setBold(True)
     p.setFont(f)
     p.save()
-    p.setPen(QPen(_ink("icon_accent"), 1.2))
+    p.setPen(_Pen(_ink("icon_accent"), 1.2))
     p.drawText(QRectF(6, 1, 12, 12), Qt.AlignCenter, "A")
     p.restore()
     p.end()
@@ -1104,7 +1136,7 @@ def _dimstyle():
     p.drawLine(21, 6, 21, 18)
     _dim_arrows(p, 3, 21, 14)
     p.save()
-    p.setPen(QPen(_ink("icon_accent"), 1.6))                     # the styling brush
+    p.setPen(_Pen(_ink("icon_accent"), 1.6))                     # the styling brush
     p.drawLine(QPointF(14, 21), QPointF(21, 14))
     p.drawLine(QPointF(13, 22), QPointF(15, 20))
     p.restore()
@@ -1118,7 +1150,7 @@ def _mview():
     pm, p = _canvas()
     p.drawRect(QRectF(3, 4, 18, 16))                 # the sheet
     p.save()
-    p.setPen(QPen(_ink("icon_accent"), 1.4))
+    p.setPen(_Pen(_ink("icon_accent"), 1.4))
     p.drawRect(QRectF(7, 8, 10, 8))                  # the floating viewport
     p.restore()
     p.end()
@@ -1129,7 +1161,7 @@ def _vplock():
     pm, p = _canvas()
     p.drawRect(QRectF(3, 6, 11, 11))                 # the viewport
     p.save()
-    p.setPen(QPen(_ink("icon_accent"), 1.4))
+    p.setPen(_Pen(_ink("icon_accent"), 1.4))
     p.drawRect(QRectF(13, 13, 8, 7))                 # padlock body
     p.drawArc(QRectF(14.5, 9, 5, 7), 0, 180 * 16)    # shackle
     p.restore()
@@ -1141,7 +1173,7 @@ def _pagesetup():
     pm, p = _canvas()
     p.drawRect(QRectF(5, 3, 14, 18))                 # the sheet
     p.save()
-    pen = QPen(_ink("icon_accent"), 1.1)
+    pen = _Pen(_ink("icon_accent"), 1.1)
     pen.setStyle(Qt.DashLine)
     p.setPen(pen)
     p.drawRect(QRectF(7.5, 5.5, 9, 13))              # printable margin
@@ -1154,7 +1186,7 @@ def _layout():
     pm, p = _canvas()
     p.drawRect(QRectF(3, 3, 18, 13))                 # the sheet
     p.save()
-    p.setPen(QPen(_ink("icon_accent"), 1.4))
+    p.setPen(_Pen(_ink("icon_accent"), 1.4))
     p.drawRect(QRectF(4, 18, 6, 4))                  # the layout tabs
     p.drawRect(QRectF(12, 18, 6, 4))
     p.restore()
@@ -1201,21 +1233,82 @@ _PAINTERS = {
 }
 
 
+def _render(painter, density: float, fit=(1.0, 0.0, 0.0)) -> QPixmap:
+    global _density, _fit
+    was = _density, _fit
+    _density, _fit = density, fit
+    try:
+        return painter()
+    finally:
+        _density, _fit = was
+
+
+def _ink_box(pm: QPixmap, density: float):
+    """The box of what ``pm`` draws, in drawing units, and how full it is."""
+    import numpy as np
+    from PySide6.QtGui import QImage
+
+    image = pm.toImage().convertToFormat(QImage.Format_ARGB32)
+    w, h = image.width(), image.height()
+    alpha = np.frombuffer(image.constBits(), np.uint8).reshape(
+        h, image.bytesPerLine())[:, 3:4 * w:4]
+    ys, xs = np.nonzero(alpha > 24)
+    if not len(xs):
+        return None, 0.0
+    x0, x1, y0, y1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1
+    full = float(alpha[y0:y1, x0:x1].mean()) / 255.0
+    return QRectF(x0 / density, y0 / density, (x1 - x0) / density,
+                  (y1 - y0) / density), full
+
+
+def _fit_for(name: str, painter) -> tuple[float, float, float]:
+    """The scale and shift that give a drawing its optical size, centred."""
+    if name in _fits:
+        return _fits[name]
+    fit = (1.0, 0.0, 0.0)
+    box, full = _ink_box(_render(painter, 4), 4)
+    if box is not None:
+        lo, hi = _INK_RANGE
+        weight = max(lo, min(hi, (_INK_REF / max(full, 1e-3)) ** 0.3))
+        for _ in range(4):
+            w, h = box.width(), box.height()
+            side, other = max(w, h), max(min(w, h), 0.5)
+            want = min(SIZE - 2 * _MARGIN,
+                       _OPTICAL * weight * (side / other) ** 0.5)
+            scale = fit[0] * want / side
+            cx = (box.center().x() - fit[1]) / fit[0]
+            cy = (box.center().y() - fit[2]) / fit[0]
+            fit = (scale, SIZE / 2 - cx * scale, SIZE / 2 - cy * scale)
+            box, _full = _ink_box(_render(painter, 4, fit), 4)
+            if box is None or abs(max(box.width(), box.height()) - want) < 0.3:
+                break
+    _fits[name] = fit
+    return fit
+
+
+def _densities() -> list[float]:
+    """The pixmap densities an icon carries: one for every toolbar size at
+    every screen's scale, so it is always drawn at the pixels it shows at
+    and never stretched -- what made the icons blurred on a scaled screen."""
+    from PySide6.QtGui import QGuiApplication
+
+    ratios = {1.0, 2.0}
+    if QGuiApplication.instance() is not None:
+        ratios |= {s.devicePixelRatio() for s in QGuiApplication.screens()}
+    return sorted({round(px * r) / SIZE for px in TOOLBAR_SIZES for r in ratios})
+
+
 def command_icon(name: str) -> QIcon:
-    """The command's icon at 24 px and, for the larger toolbars, at 48: an
-    icon is never drawn larger than its largest pixmap."""
+    """The command's icon, drawn at each size and screen scale it can show."""
     painter = _PAINTERS.get(name)
     if painter is None:
         return QIcon()
 
     def paint() -> QIcon:
-        global _density
-        icon = QIcon(painter())
-        _density = 2
-        try:
-            icon.addPixmap(painter())
-        finally:
-            _density = 1
+        fit = _fit_for(name, painter)
+        icon = QIcon()
+        for density in _densities():
+            icon.addPixmap(_render(painter, density, fit))
         return icon
 
     return theme.themed_icon(("command", name), paint)
@@ -1229,7 +1322,7 @@ def command_icon(name: str) -> QIcon:
 
 
 def _draw_bulb(p: QPainter, on: bool) -> None:
-    p.setPen(QPen(_ink("icon_lamp") if on else _ink("icon_dim"), 1.4))
+    p.setPen(_Pen(_ink("icon_lamp") if on else _ink("icon_dim"), 1.4))
     p.setBrush(QBrush(_ink("icon_lamp") if on else _ink("icon_dim_fill")))
     p.drawEllipse(QPointF(12, 10), 6.5, 6.5)          # the glass
     p.setBrush(QBrush(_ink("icon") if on else _ink("icon_dim")))
@@ -1291,7 +1384,7 @@ def _padlock(locked: bool):
         shackle.arcTo(QRectF(16.5, 1.5, 7, 9), 180, -180)
         shackle.lineTo(23.5, 7.5)
     p.drawPath(shackle)
-    p.setPen(QPen(colour, 1.4))
+    p.setPen(_Pen(colour, 1.4))
     p.setBrush(QBrush(colour) if locked else Qt.NoBrush)
     p.drawRoundedRect(QRectF(5, 11.5, 14, 10), 1.5, 1.5)
     p.end()
