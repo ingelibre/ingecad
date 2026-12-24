@@ -12,7 +12,8 @@ With contributions from (Help ▸ About IngeCAD rolls the same list):
       justification, copying between drawings (#57, #60-#64, #75, #77).
   Michal Josef Špaček — Czech translation; the first reports on
       translations and keyboard shortcuts (#3, #4).
-  Yann Steffan — French translation (#54).
+  Yann Steffan — French translation (#54, #137, #140); IGN's coordinate
+      systems and imagery for France in Terrain (#138).
   John Donovan — any map projection: georeferencing by EPSG with PROJ (#27).
   Riccardo Gagliarducci — the polyline OFFSET report (#58).
   batoceragaming — the Window plot area (#52) and the AppImage (#55).
@@ -26,9 +27,23 @@ With contributions from (Help ▸ About IngeCAD rolls the same list):
       that stay in metres (#93, #94).
   JMArts Design (jmartsdesign) — Portuguese (Portugal) translation (#56).
   Henrique Enzweiler (riqueenz) — Portuguese (Brazil) translation (#92).
-  ultracat — Korean translation (#113).
+  ultracat — Korean translation (#113, #167) and the Windows installer in
+      Korean (#172).
   Uthopik — the construction lines that ended at the edge of the screen (#98, #104).
   stephenboullion — asked for toolbars that stay hidden (#107).
   Jozsef — the AppImage that would not start (#20).
+  Urkoh00 — the third level of the plug-in contract (#151, #155), SNAPANG
+      (#135), and fixes to undo, the command line and the reading of map
+      files (#136, #152, #154, #162, #163, #175, #180).
+  Alfonso J. Carrillo Sánchez (maxQtu) — Arquitectura, the architecture
+      extension in the catalog; the report that fixed plotting in UTM
+      coordinates.
+  jgraciar — Spanish (Spain) translation (#169).
+  XuBaocai — Simplified Chinese translation (#148).
+  Prida Takon (PRIDA-TAKON) — Thai translation (#130).
+  BoneNI — Lao translation (#124).
+  Pralav Singh (pralav-25) — the first Hindi strings (#158) and the icons
+      of the layer visibility commands (#159).
+  Vivianlee77 — the Geometric Center snap, exact far from the origin (#174).
 
 And thanks to everyone who tries IngeCAD and reports what they find.

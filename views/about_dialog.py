@@ -38,7 +38,8 @@ CONTRIBUTORS = [
      "translations and keyboard shortcuts.",
      "https://github.com/michal-josef-spacek"),
     ("Yann Steffan",
-     "French translation of the interface.",
+     "French translation of the interface, and IGN's coordinate "
+     "systems and imagery for France in Terrain.",
      "https://github.com/YannFR81"),
     ("John Donovan",
      "Asked for any map projection: georeferencing by EPSG code with PROJ.",
@@ -71,7 +72,8 @@ CONTRIBUTORS = [
      "Portuguese (Brazil) translation of the interface.",
      "https://github.com/riqueenz"),
     ("ultracat",
-     "Korean translation of the interface.",
+     "Korean translation of the interface and of the Windows "
+     "installer.",
      "https://github.com/ultracat"),
     ("Uthopik",
      "The construction lines that ended at the edge of the screen.",
@@ -82,6 +84,34 @@ CONTRIBUTORS = [
     ("Jozsef",
      "Reported the AppImage that would not start.",
      "https://github.com/jozsefk9"),
+    ("Urkoh00",
+     "The third level of the plug-in contract, SNAPANG, and fixes to "
+     "undo, the command line and the reading of map files.",
+     "https://github.com/Urkoh00"),
+    ("Alfonso J. Carrillo Sánchez",
+     "Arquitectura, the architecture extension in the catalog, and "
+     "the report that fixed plotting in UTM coordinates.",
+     "https://github.com/maxQtu"),
+    ("jgraciar",
+     "Spanish (Spain) translation of the interface and the plug-ins.",
+     "https://github.com/jgraciar"),
+    ("XuBaocai",
+     "Simplified Chinese translation of the interface and the "
+     "plug-ins.",
+     "https://github.com/xubaocai"),
+    ("Prida Takon",
+     "Thai translation of the interface.",
+     "https://github.com/PRIDA-TAKON"),
+    ("BoneNI",
+     "Lao translation of the interface.",
+     "https://github.com/bounkirdni-2025"),
+    ("Pralav Singh",
+     "The first Hindi strings, and the icons of the layer visibility "
+     "commands.",
+     "https://github.com/pralav-25"),
+    ("Vivianlee77",
+     "The Geometric Center snap, exact far from the origin.",
+     "https://github.com/Vivianlee77"),
 ]
 
 #: Roll speed: pixels per tick, and the tick.

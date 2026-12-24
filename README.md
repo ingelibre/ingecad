@@ -23,7 +23,7 @@ and IngePresupuestos (construction budgeting).
 - **Faithful files first.** The document model *is* the DXF database (via
   [ezdxf](https://ezdxf.mozman.at/)); everything IngeCAD does not understand is
   preserved untouched when saving. DWG is handled by external converters
-  (GNU LibreDWG bundled; ODA File Converter optional) — never parsed in-app.
+  (GNU LibreDWG, bundled) — never parsed in-app.
 - **CAD muscle memory.** Command line at the bottom, the usual command
   aliases (`.pgp` alias files), window/crossing selection, object snaps with the classic markers.
 - **Linux/Wayland first.** Native, fast, no ribbon — ever.
@@ -74,7 +74,8 @@ What works today:
   (patterns + solids), linetypes, dimensions, OCS, paperspace layouts —
   smooth pan/zoom even on cadastre-scale drawings (90k+ entities).
 - **DWG in and out**: open `.dwg` transparently via GNU LibreDWG; save as
-  DWG r2000 (LibreDWG, bundled), with a silent verified-save check.
+  DWG r2000 (LibreDWG, bundled). The new file is written whole and a DWG is
+  read back before it replaces the old one, which stays beside it as `.bak`.
 - **Classic interface**: command line at the bottom with the usual aliases
   (`L`, `C`, `M`, `TR`, `Z`+`E` …), dark model space, dockable Layers /
   Properties / Styles panels, **drawing tabs** to keep several drawings open
@@ -178,7 +179,9 @@ What works today:
   layout), and commands with their usual Spanish names (`LINEA`,
   `BORRA`, `RECORTA`…) with English never stopping to work underneath.
   **A language is a folder** under `i18n/` — adding one needs no Python.
-  Czech (community, by Michal Josef Špaček, 64 % of the strings) ships too.
+  The community has added French, Korean, Portuguese (Brazil and Portugal),
+  Spanish (Spain), Simplified Chinese, Czech, Thai, Lao and the first Hindi
+  strings.
 - **Fast on real drawings**: dimensions appear the instant you place them
   (was seconds on big plans), regeneration ~2× on the heaviest surveys,
   layout tabs up to 2.5× with per-viewport culling, and the editing stalls
@@ -190,9 +193,8 @@ What works today:
   prompt or set in **Options ▸ Display / Selection**.
 - **Report a Problem** under Help: guided issue forms, Spanish welcome.
 
-Planned next (v0.5): survey-point import with elevations, coordinate
-tables, elevation profiles — as the first discipline plug-in. See
-`CLAUDE.md` for the roadmap.
+Next: more 0.8.x releases that fix what users report, on the way to a stable
+1.0. New disciplines arrive as extensions.
 
 ## Keyboard — the classic one
 
