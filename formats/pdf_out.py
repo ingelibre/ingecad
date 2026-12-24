@@ -387,7 +387,11 @@ def plot(document, printer, layout_name: str | None = None,
         painter = QPainter(printer)
     painter.save()
     try:
-        page = printer.pageRect(printer.Unit.DevicePixel)
+        # The painter's origin is already the corner of the printable area:
+        # adding pageRect's own offset counted the margins twice, and the
+        # plot landed 3.5 mm right of and below the centre.
+        printable = printer.pageRect(printer.Unit.DevicePixel)
+        page = QRectF(0.0, 0.0, printable.width(), printable.height())
         px_per_mm = printer.resolution() / 25.4
         if mm_per_unit is None:
             px_per_unit = min(page.width() / aw, page.height() / ah)
@@ -397,14 +401,14 @@ def plot(document, printer, layout_name: str | None = None,
             # pens in paper mm, at the scale this plot has
             _use_physical_pens(scene, px_per_unit / px_per_mm, lineweights)
         tw, th = aw * px_per_unit, ah * px_per_unit
-        tx = page.x() + (page.width() - tw) / 2.0
-        ty = page.y() + (page.height() - th) / 2.0
+        tx = (page.width() - tw) / 2.0
+        ty = (page.height() - th) / 2.0
 
         # DXF is y-up, the page is y-down: flip the painter and hand render()
         # a target rect expressed in the flipped coordinate system.
-        painter.translate(0.0, page.y() * 2 + page.height())
+        painter.translate(0.0, page.height())
         painter.scale(1.0, -1.0)
-        target = QRectF(tx, page.y() * 2 + page.height() - (ty + th), tw, th)
+        target = QRectF(tx, page.height() - (ty + th), tw, th)
         source = QRectF(0.0, 0.0, aw, ah)
         scene.render(painter, target, source)
     finally:
