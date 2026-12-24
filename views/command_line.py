@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLayout,
     QLineEdit,
     QPlainTextEdit,
     QToolButton,
@@ -350,12 +351,16 @@ class CommandLine(QWidget):
                 lambda pos, w=widget: self._context_menu(w, pos))
 
         layout = QVBoxLayout(self)
+        layout.setSizeConstraint(QLayout.SetNoConstraint)
         layout.setContentsMargins(6, 3, 6, 5)
         layout.setSpacing(3)
         layout.addWidget(self.history, 1)
         layout.addWidget(self.box)
 
     # -- the running command ----------------------------------------------------
+    _SIDE = 6           # the margin at least
+    _COLUMN = 820       # the width under which it is never squeezed
+
     def show_running(self, name: str, prompt: str) -> None:
         """What runs and what it asks, inside the typing box; both empty at
         the Command: prompt."""
@@ -401,7 +406,7 @@ class CommandLine(QWidget):
         """The typing keeps its room: the options that do not fit are left
         to the keyboard (the history lists them all), then the prompt is
         cut."""
-        room = self.width() - self._name.sizeHint().width() - 170
+        room = self._column_width() - self._name.sizeHint().width() - 170
         taken = 0
         for button in self.option_buttons:
             taken += button.sizeHint().width() + 4
@@ -412,7 +417,21 @@ class CommandLine(QWidget):
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
+        side = (self.width() - self._column_width()) // 2
+        self.layout().setContentsMargins(side, 3, side, 5)
         self._fit_row()
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        """Never the side margins nor a prompt's options: they would keep
+        the window, or the canvas beside a panel, from getting narrower."""
+        return QSize(240, super().minimumSizeHint().height())
+
+    def _column_width(self) -> int:
+        """The history and the box stand in the middle, not from edge to
+        edge: a wide window does not send the eye to its far corner. A
+        narrow one gives them all it has."""
+        whole = self.width() - 2 * self._SIDE
+        return min(whole, max(self._COLUMN, round(whole * 0.6)))
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802
         if watched is self.input and event.type() in (QEvent.FocusIn,

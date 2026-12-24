@@ -123,3 +123,28 @@ def test_the_last_line_of_the_history_sits_at_its_foot(win, qapp):
     shown = (history.document().blockCount()
              - history.verticalScrollBar().value())
     assert shown == 4
+
+
+def test_it_stands_in_the_middle_of_a_wide_window(win, qapp):
+    line = win.command_line
+    line.setParent(None)
+    line.show()
+    try:
+        for width, wide in ((1800, True), (1400, True), (600, False)):
+            line.resize(width, 110)
+            qapp.processEvents()
+            left, box = line.box.x(), line.box.width()
+            assert abs(left - (width - left - box)) <= 1, width     # centred
+            assert line.history.x() == left
+            assert (box < width * 0.7) is wide, width
+            assert box >= min(width - 12, 800)
+    finally:
+        win._command_dock.setWidget(line)
+
+
+def test_it_does_not_keep_the_window_from_narrowing(win, qapp):
+    before = win.command_line.minimumSizeHint().width()
+    for text in ("PLINE", "0,0"):
+        win._on_command_submitted(text)
+    qapp.processEvents()
+    assert win.command_line.minimumSizeHint().width() == before <= 300
