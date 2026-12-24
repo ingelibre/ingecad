@@ -139,7 +139,16 @@ def test_the_last_lines_pass_by_and_let_clicks_through(win, qapp):
     assert host.childAt(line.geometry().center()) is not view
     line._last_words.setInterval(1)
     line.echo("bye")
-    QTest.qWait(50)
+    QTest.qWait(line.FADE_MS // 2)
+    assert history.isVisible() and 0 < line._veil.opacity() < 1   # fading
+    line._last_words.setInterval(line.LAST_WORDS_MS)
+    line.echo("wait")                                  # written to: back whole
+    assert history.isVisible() and not line._veil.isEnabled()
+    QTest.qWait(line.FADE_MS + 200)
+    assert history.isVisible()
+    line._last_words.stop()
+    line._settle_history()
+    QTest.qWait(line.FADE_MS + 200)
     assert not history.isVisible() and line.isVisible()
 
 

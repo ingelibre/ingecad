@@ -15,7 +15,16 @@ from __future__ import annotations
 import re
 from functools import partial
 
-from PySide6.QtCore import QEvent, QRect, QSettings, Qt, QTimer, Signal
+from PySide6.QtCore import (
+    QEasingCurve,
+    QEvent,
+    QPropertyAnimation,
+    QRect,
+    QSettings,
+    Qt,
+    QTimer,
+    Signal,
+)
 from PySide6.QtGui import (
     QFont,
     QKeyEvent,
@@ -25,6 +34,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QCompleter,
     QFrame,
+    QGraphicsOpacityEffect,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -323,6 +333,15 @@ class CommandLine(QWidget):
         theme.style(self.history, _HISTORY_STYLE)
         self.history.hide()
         self._area = QRect()
+        # only on while it fades: an effect is painted through a picture
+        self._veil = QGraphicsOpacityEffect(self.history)
+        self._veil.setEnabled(False)
+        self.history.setGraphicsEffect(self._veil)
+        self._fade = QPropertyAnimation(self._veil, b"opacity", self)
+        self._fade.setDuration(self.FADE_MS)
+        self._fade.setEndValue(0.0)
+        self._fade.setEasingCurve(QEasingCurve.InOutQuad)
+        self._fade.finished.connect(self._faded)
         self._last_words = QTimer(self)
         self._last_words.setSingleShot(True)
         self._last_words.setInterval(self.LAST_WORDS_MS)
@@ -390,6 +409,7 @@ class CommandLine(QWidget):
 
     # -- where it floats --------------------------------------------------------
     LAST_WORDS_MS = 7000        # how long the last lines stay up
+    FADE_MS = 600               # and how long they take to go
     _LINES, _LINES_PINNED = 3, 8
     _FOOT = 12                  # from the drawing's lower edge
     _SIDE = 6                   # from its sides, at least
@@ -430,8 +450,25 @@ class CommandLine(QWidget):
         self.history.setAttribute(Qt.WA_TransparentForMouseEvents, not pinned)
         self.history.setVerticalScrollBarPolicy(
             Qt.ScrollBarAsNeeded if pinned else Qt.ScrollBarAlwaysOff)
-        self.history.setVisible(not self.isHidden() and (
-            pinned or self._last_words.isActive()))
+        if self.isHidden():
+            self._fade.stop()
+            self.history.hide()
+        elif pinned or self._last_words.isActive():
+            self._fade.stop()                  # written to while it faded
+            self._veil.setEnabled(False)
+            self.history.show()
+        elif self.history.isVisible():
+            if self._fade.state() != QPropertyAnimation.Running:
+                self._veil.setOpacity(1.0)
+                self._veil.setEnabled(True)
+                self._fade.setStartValue(1.0)
+                self._fade.start()
+        else:
+            self.history.hide()
+
+    def _faded(self) -> None:
+        self.history.hide()
+        self._veil.setEnabled(False)
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
@@ -439,8 +476,7 @@ class CommandLine(QWidget):
 
     def hideEvent(self, event) -> None:  # noqa: N802
         super().hideEvent(event)
-        if self.isHidden():             # not just the window minimized
-            self.history.hide()
+        self._settle_history()          # at once, with no farewell
 
     # -- the running command ----------------------------------------------------
     def show_running(self, name: str, prompt: str) -> None:

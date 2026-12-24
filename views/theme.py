@@ -58,7 +58,7 @@ _TOKENS: dict[str, tuple[str, str]] = {
     # -- surfaces
     "panel": ("#222933", "#edeef0"),          # a sidebar panel
     "well": ("#1b2028", "#fbfbfc"),           # lists, inputs, the command line
-    "command_history": ("rgba(27, 32, 40, 215)", "rgba(251, 251, 252, 225)"),
+    "command_history": ("rgba(27, 32, 40, 150)", "rgba(251, 251, 252, 205)"),
     "well_alt": ("#1f252e", "#f4f5f6"),       # every other row of a list
     "header": ("#29303a", "#e5e7ea"),         # a table's header
     "strip": ("#1b2028", "#dadce0"),          # behind the drawing tabs
