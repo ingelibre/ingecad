@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## v0.8.2.1 — 2026-12-24
+
+**The colour you chose, from the first second.** A short release on top of
+the new look of 0.8.2:
 
 - **The drawing background you chose shows from the start.** An empty drawing,
   at startup or just created, stayed dark until a REGEN when the model
