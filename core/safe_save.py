@@ -163,6 +163,12 @@ def _overwrite(staged: Path, target: Path) -> None:
     if not target.exists():
         shutil.copyfile(staged, target)
         return
+    try:
+        # Opened without truncating: a program holding the file refuses
+        # every write, the one that would put the old contents back too
+        target.open("r+b").close()
+    except PermissionError as exc:
+        raise FileInUse(exc.errno, exc.strerror, str(target)) from exc
     folder = Path(tempfile.mkdtemp(prefix="ingecad-previous-"))
     previous = folder / target.name
     try:
