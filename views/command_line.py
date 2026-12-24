@@ -18,6 +18,7 @@ from functools import partial
 from PySide6.QtCore import (
     QEasingCurve,
     QEvent,
+    QPoint,
     QPropertyAnimation,
     QRect,
     QSettings,
@@ -38,6 +39,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMenu,
     QPlainTextEdit,
     QToolButton,
     QVBoxLayout,
@@ -368,15 +370,38 @@ class CommandLine(QWidget):
         self._last_prompt = ""
         #: the running command's name, or None at the Command: prompt
         self.running_check = lambda: None
-        row = QHBoxLayout(self.box)
-        row.setContentsMargins(9, 0, 6, 0)
-        row.setSpacing(6)
-        row.addWidget(mark)
-        row.addWidget(self._name)
-        row.addWidget(self._prompt)
+        # what the command asks: beside the typing, or on a line of its own
+        # above it when the drawing is too narrow for both (_fit_row)
+        self._ask = QWidget(self.box)
+        ask = QHBoxLayout(self._ask)
+        ask.setContentsMargins(0, 0, 0, 0)
+        ask.setSpacing(6)
+        ask.addWidget(self._name)
+        ask.addWidget(self._prompt)
         self._options = QHBoxLayout()
         self._options.setSpacing(3)
-        row.addLayout(self._options)
+        ask.addLayout(self._options)
+        #: the options there was no room for, in a menu
+        self.more = QToolButton(self._ask)
+        self.more.setObjectName("command_option")
+        self.more.setText("…")
+        self.more.setFocusPolicy(Qt.NoFocus)
+        self.more.setCursor(Qt.PointingHandCursor)
+        self.more.clicked.connect(self._show_more)
+        self.more.hide()
+        ask.addWidget(self.more)
+        self._stacked = False
+        rows = QVBoxLayout(self.box)
+        rows.setContentsMargins(9, 0, 6, 0)
+        rows.setSpacing(0)
+        self._above = QHBoxLayout()
+        self._above.setContentsMargins(0, 0, 0, 0)
+        rows.addLayout(self._above)
+        row = self._row = QHBoxLayout()
+        row.setSpacing(6)
+        rows.addLayout(row)
+        row.addWidget(mark)
+        row.addWidget(self._ask)
         row.addWidget(self.input, 1)
         self.pin = QToolButton(self.box)
         self.pin.setObjectName("command_pin")
@@ -421,7 +446,7 @@ class CommandLine(QWidget):
         self._area = QRect(area)
         whole = area.width() - 2 * self._SIDE
         width = max(120, min(whole, max(self._COLUMN, round(whole * 0.6))))
-        height = self.sizeHint().height()
+        height = self._tall()
         self.setGeometry(area.x() + (area.width() - width) // 2,
                          area.bottom() + 1 - self._FOOT - height,
                          width, height)
@@ -432,6 +457,17 @@ class CommandLine(QWidget):
         self._to_the_end()
         self.history.raise_()
         self.raise_()
+
+    def _tall(self) -> int:
+        """The box's height with one line or two, asked of its parts: right
+        after the prompt moves, the layouts still answer for before."""
+        self.input.ensurePolished()
+        lines = self.input.sizeHint().height() + 2      # and the border
+        if self._stacked:
+            self.more.ensurePolished()
+            lines += self._ABOVE + max(self.more.sizeHint().height(),
+                                       self._name.sizeHint().height())
+        return lines
 
     def _to_the_end(self) -> None:
         bar = self.history.verticalScrollBar()
@@ -495,7 +531,7 @@ class CommandLine(QWidget):
             button.deleteLater()
         self.option_buttons = []
         for words, key in options:
-            button = QToolButton(self.box)
+            button = QToolButton(self._ask)
             button.setObjectName("command_option")
             button.setText(_option_text(words, key))
             button.setToolTip(f"{words} ({key})")
@@ -520,21 +556,66 @@ class CommandLine(QWidget):
         self.input.clear()
         self.submitted.emit(key)
 
+    _TYPING = 195               # what the typing keeps of a shared line
+    _ABOVE = 4                  # over the prompt's own line
+    _LEAST_PROMPT = 80          # what the options leave of the prompt
+
     def _fit_row(self) -> None:
-        """The typing keeps its room. Then the options, whole; the prompt
-        is cut to what is left (the history has it entire). Options that
-        still do not fit are left to the keyboard."""
-        room = self.width() - self._name.sizeHint().width() - 175
-        for_options = room - min(self._prompt.wanted(), 80)
-        taken = 0
-        for button in self.option_buttons:
-            wide = button.sizeHint().width() + 4
-            fits = taken + wide <= for_options
-            button.setVisible(fits)
+        """The typing keeps its room. When the prompt and its options do not
+        fit beside it they take a line of their own above; there the options
+        come first and the prompt is cut to what is left (the history has it
+        entire). Options that still do not fit wait in the "..." menu."""
+        name = self._name.sizeHint().width() if self._name.text() else 0
+        widths = [b.sizeHint().width() + 4 for b in self.option_buttons]
+        least = min(self._prompt.wanted(), self._LEAST_PROMPT)
+        room = self.width() - name - self._TYPING
+        if not self.option_buttons:
+            least = self._prompt.wanted()
+        self._ask.setVisible(bool(name or least))
+        self._stack(bool(name or least) and sum(widths) + least > room)
+        if self._stacked:
+            room = self.width() - name - 40     # margins and spacing
+        for_options = room - min(self._prompt.wanted(), self._LEAST_PROMPT)
+        if sum(widths) > for_options:
+            for_options -= self.more.sizeHint().width() + 6
+        taken, whole = 0, True
+        for button, wide in zip(self.option_buttons, widths):
             # the first that does not fit ends the list: no gaps in it
-            for_options, taken = (for_options, taken + wide) if fits \
-                else (0, taken)
+            whole = whole and taken + wide <= for_options
+            button.setVisible(whole)
+            taken += wide if whole else 0
+        self.more.setVisible(not whole)
+        if not whole:
+            taken += self.more.sizeHint().width() + 6
         self._prompt.fit(max(0, room - taken))
+
+    def _stack(self, on: bool) -> None:
+        """What the command asks above the typing, or beside it."""
+        if on == self._stacked:
+            return
+        self._stacked = on
+        if on:
+            self._row.removeWidget(self._ask)
+            self._above.addWidget(self._ask, 0, Qt.AlignLeft)
+            self._above.setContentsMargins(0, self._ABOVE, 0, 0)
+        else:
+            self._above.removeWidget(self._ask)
+            self._row.insertWidget(1, self._ask)
+            self._above.setContentsMargins(0, 0, 0, 0)
+        self.box.layout().invalidate()
+        self.layout().invalidate()
+        if not self._area.isNull():
+            self.place(self._area)
+
+    def _show_more(self) -> None:
+        menu = QMenu(self)
+        menu.setAttribute(Qt.WA_DeleteOnClose)
+        for button in self.option_buttons:
+            if button.isHidden():
+                menu.addAction(button.toolTip()).triggered.connect(
+                    button.click)
+        menu.popup(self.more.mapToGlobal(
+            self.more.rect().topLeft() - QPoint(0, menu.sizeHint().height())))
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)

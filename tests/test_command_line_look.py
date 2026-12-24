@@ -6,6 +6,7 @@ from __future__ import annotations
 import pytest
 from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QMenu
 
 from core import i18n
 from core.i18n.keywords import shown_options
@@ -64,18 +65,62 @@ def test_a_clicked_option_is_the_option_typed(win, language):
         i18n.set_language("en")
 
 
+def _narrow(win, width):
+    line = win.command_line
+    area = line._area
+    line.place(QRect(area.x(), area.y(), width, area.height()))
+    # the moment before the window hears of it and puts the line back
+    for part in (line._ask, line.box, line):     # the inner answers first
+        part.layout().invalidate()
+        part.layout().activate()
+    line.box.layout().activate()
+    line._ask.layout().activate()
+
+
 def test_the_options_leave_room_to_type(win):
     for text in ("PLINE", "0,0"):
         win._on_command_submitted(text)
     line = win.command_line
-    for width in (1400, 700, 400, 260):
-        line.resize(width, line.height())
-        line._fit_row()
-        line.box.layout().activate()
-        used = line._name.sizeHint().width() + sum(
-            w.sizeHint().width() for w in [line._prompt, *line.option_buttons]
-            if not w.isHidden())
-        assert width - used >= 120, width
+    for width in (1400, 700, 440, 260):
+        _narrow(win, width)
+        assert line.input.width() >= 120, width
+        for part in (line.input, line.more):       # nothing squashed
+            assert part.isHidden() or part.height() >= part.sizeHint().height()
+        # nothing past the box's edge, and the prompt always says something
+        assert line._ask.geometry().right() <= line.box.width(), width
+        assert len(line._prompt.text()) > 5, width
+        area = line._area
+        assert line.geometry().bottom() <= area.bottom()
+
+
+def test_on_a_narrow_drawing_the_prompt_goes_above_the_typing(win):
+    line = win.command_line
+    alone = line.height()
+    for text in ("PLINE", "0,0"):
+        win._on_command_submitted(text)
+    assert line.height() == alone and line.more.isHidden()
+    _narrow(win, 440)
+    assert line._ask.geometry().bottom() <= line.input.geometry().top() + 1
+    assert line.height() > alone
+    win._on_prompt_cancelled()                # and back to a single line
+    assert line.height() == alone
+
+
+def test_the_options_that_do_not_fit_wait_in_a_menu(win):
+    for text in ("PLINE", "0,0"):
+        win._on_command_submitted(text)
+    line = win.command_line
+    _narrow(win, 260)
+    hidden = [b.toolTip() for b in line.option_buttons if b.isHidden()]
+    assert hidden and not line.more.isHidden()
+    line.more.click()
+    menu = line.findChild(QMenu)
+    assert [a.text() for a in menu.actions()] == hidden
+    chosen = []
+    line.submitted.connect(chosen.append)
+    menu.actions()[-1].trigger()
+    assert chosen == [hidden[-1][-2]]
+    menu.close()
 
 
 def test_typing_stays_as_it_was(win, qapp):
