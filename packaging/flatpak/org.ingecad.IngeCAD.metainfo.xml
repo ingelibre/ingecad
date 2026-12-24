@@ -86,6 +86,12 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.8.2" date="2026-12-24">
+      <description>
+        <p>A new look: seven interface themes, dark and light, with an accent colour to choose, toolbar icons sharp on every screen, a command line that floats over the drawing with its options one click away, and an Options window with a search over every setting. The classic menus, toolbars and commands are where they were. A double-click on the mouse wheel is Zoom Extents, Save As and Export write DXF 2000, New can start from a template of your own, and ByLayer objects and external references plot through the plot style table.</p>
+        <p xml:lang="es">Aspecto nuevo: siete temas de interfaz, oscuros y claros, con color de acento a elegir, iconos nítidos en cualquier pantalla, una línea de comandos que flota sobre el dibujo con sus opciones a un clic, y una ventana de Opciones con buscador de ajustes. Los menús, las barras y los comandos clásicos siguen donde estaban. Doble clic en la rueda del ratón es Zoom Extensión, Guardar como y Exportar escriben DXF 2000, Nuevo puede partir de una plantilla propia, y los objetos PorCapa y las referencias externas se imprimen con la tabla de estilos de trazado.</p>
+      </description>
+    </release>
     <release version="0.8.1" date="2026-12-24">
       <description>
         <p>A save that fails leaves the previous drawing as it was, and the version replaced stays next to it as a .bak file. With ORTHO on, the second corner of a plot or zoom window can be picked again. The sheets of a DWG with several sheets open with their viewports on. Since 0.6.7 only the current sheet showed its viewports. Drawings already saved that way are repaired when they are opened. A sheet prints even when one of its objects cannot be drawn. DWG files are read and written with LibreDWG 0.15, which keeps Civil 3D objects better. Plotting from the Model tab in UTM coordinates comes out whole, a frozen layer hides the whole of the blocks inserted on it, one undo takes back a whole LINE, drawing on large plans is smoother, and on Windows the menus open with the window maximized. New translations: Simplified Chinese and Spanish (Spain).</p>

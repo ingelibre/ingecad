@@ -24,14 +24,14 @@ and IngePresupuestos (construction budgeting).
   [ezdxf](https://ezdxf.mozman.at/)); everything IngeCAD does not understand is
   preserved untouched when saving. DWG is handled by external converters
   (GNU LibreDWG, bundled) — never parsed in-app.
-- **CAD muscle memory.** Command line at the bottom, the usual command
+- **CAD muscle memory.** Command line at the foot of the drawing, the usual command
   aliases (`.pgp` alias files), window/crossing selection, object snaps with the classic markers.
 - **Linux/Wayland first.** Native, fast, no ribbon — ever.
 - **Deliberately small.** Lines, circles, polylines, blocks, layers, hatches,
   trim/offset/extend, survey points with elevations, and printing to scale.
   Not a feature-for-feature clone of any other CAD.
 
-## Status — v0.8.1
+## Status — v0.8.2
 
 What works today:
 
@@ -70,6 +70,10 @@ What works today:
   > fetched for the polygon asked for and resampled into the drawing's own
   > UTM grid, saved beside the drawing with the attribution its licence
   > requires written on the plan.*
+- **Seven interface themes**, dark and light, with an accent colour to
+  choose, icons sharp on every screen, a command line that floats over the
+  drawing with its options a click away, and an Options window with a
+  search over every setting.
 - **Faithful viewer** for real-world DWG/DXF: nested blocks, MTEXT, hatches
   (patterns + solids), linetypes, dimensions, OCS, paperspace layouts —
   smooth pan/zoom even on cadastre-scale drawings (90k+ entities).

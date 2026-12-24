@@ -1,5 +1,65 @@
 # Changelog
 
+## v0.8.2 — 2026-12-24
+
+**IngeCAD has a new face.** Seven interface themes, dark and light, with the
+accent colour you like; toolbar icons redrawn to be sharp on every screen; a
+command line that floats over the drawing, with its options one click away;
+and an Options window where every setting is found by typing its name. The
+classic menus, toolbars and commands are where they always were.
+
+### The new look
+- **Seven themes** in Options > Display: Dark, Light, Slate, Studio,
+  Solarized, Campbell and Sand, or the system's own light or dark. They are
+  applied at once and remembered; the drawing area keeps its own background
+  setting (#48, #49).
+- **An accent colour of your choice**, green to begin with, or the
+  desktop's. Toggles, tabs, selected rows and the active tool wear it.
+- **Sharp icons**, drawn at the screen's density with thin, even lines, and
+  darker on the light themes. Their size is set in Options, from small to
+  extra large. Multileader and the survey and road toolbars, which had only
+  text, have drawings now.
+- **The command line floats over the drawing.** One box shows the running
+  command, what it asks and its options, which can be clicked as well as
+  typed. The last lines of the history show above it for a few seconds and
+  fade away, or stay if they are pinned. Typing works as always.
+- **Options, laid out anew:** categories on the left, folding sections, a
+  search over every page and Restore Defaults. Changes apply as they are
+  made.
+- In a narrow window the status bar leaves out its least used buttons
+  instead of piling them up.
+
+### Drawing and files
+- **A double-click on the mouse wheel is Zoom Extents** (#149).
+- **DXF 2000** in Save As and Export, for programs that read nothing newer
+  (#147).
+- **Options sets the format Save As starts on, and the drawing New starts
+  from**, a template of your own included.
+- **The UCS icon and the X/Y axis lines can be turned off**, with UCSICON or
+  in Options.
+- **The selection rectangle of a text is where the text is drawn**, also for
+  mirrored, turned and annotative texts.
+
+### Plotting
+- **ByLayer objects plot with the pen of their layer's colour**: screening,
+  grayscale and the plot style table's lineweights reached only the objects
+  with a colour of their own.
+- **External references plot through the plot style table** and leave out
+  their no-plot layers.
+
+### IngeTrazo and the assistant
+- **The assistant takes the model to IngeTrazo and brings it back**, near
+  the origin and in full precision, with its layers and its true position
+  kept.
+- **The assistant knows more tools**: blocks, hatches, sheets, the
+  selection, external references and files, and it can type IngeCAD's own
+  commands. With several drawings open it says which one it works on.
+
+### For plugin authors
+- `docs/plugins.md` explains how a plugin follows the theme; an icon that
+  would be lost on a light toolbar is darkened, or replaced by the
+  `<name>-light` file beside it.
+
 ## v0.8.1 — 2026-12-24
 
 **Big plans fly, and your work looks after itself.** Hatching by a point on
