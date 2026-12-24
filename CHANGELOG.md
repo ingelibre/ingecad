@@ -2,9 +2,13 @@
 
 ## v0.8.1 — 2026-12-24
 
-Saving no longer risks the drawing it replaces, the sheets of a DWG keep
-their viewports, and what users reported about printing, layers, object
-snap, undo and the Windows menus is fixed.
+**Big plans fly, and your work looks after itself.** Hatching by a point on
+a plan of 10 000 objects is twelve times faster, undo gets out of your way
+sooner, and every save leaves your previous version right beside the
+drawing. SNAPANG now turns the whole grid to follow a slanted wall or
+boundary, construction lines and rays can be trimmed, plans in UTM
+coordinates print whole, and IngeCAD speaks Simplified Chinese and the
+Spanish of Spain.
 
 ### Saving and DWG
 - **A save that fails leaves the previous drawing as it was.** DXF and DWG
@@ -102,6 +106,8 @@ snap, undo and the Windows menus is fixed.
   undo there no longer throws away the redraw it started to begin another.
 
 ### Window and command line
+- **Circles stay round when the window changes size**: after maximizing or
+  restoring, the drawing showed stretched until the mouse moved over it.
 - **On Windows the menus open with the window maximized** (#79, #101, #168):
   the main window has the system's own title bar there.
 - **Command names are suggested at the Command: prompt only**, not while a
