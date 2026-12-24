@@ -2374,5 +2374,6 @@
   "The colors of menus, toolbars, panels and dialogs. The drawing area keeps its own background: Colors...": "Los colores de menús, barras, paneles y diálogos. El área de dibujo mantiene su propio fondo: Colores...",
   "Change Path...": "Cambiar ruta...",
   "Xref {name} now points to {path}.": "La referencia {name} apunta ahora a {path}.",
-  "Image now points to {path}.": "La imagen apunta ahora a {path}."
+  "Image now points to {path}.": "La imagen apunta ahora a {path}.",
+  "Keep the command history open (F2: all of it)": "Mantener abierto el historial de comandos (F2: completo)"
 }

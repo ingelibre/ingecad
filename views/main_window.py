@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
-from PySide6.QtCore import (QEvent, QPoint, QSettings, QSize, Qt,
+from PySide6.QtCore import (QEvent, QPoint, QRect, QSettings, QSize, Qt,
                             QThread, QTimer, Signal)
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence
 from PySide6.QtWidgets import (
@@ -1385,6 +1385,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         if (event.type() in (QEvent.Resize, QEvent.Move, QEvent.Show)
                 and obj is getattr(self, "viewport", None)):
             self._place_sidebar_handle()
+            self._place_command_line()
         native = obj is getattr(self, "_native_window", None)
         # In-place TEXT typing captures the keyboard before the command line.
         if (event.type() == QEvent.KeyPress and self.tools.text_capturing()
@@ -2301,14 +2302,9 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
 
     # -- command line -----------------------------------------------------------
     def _build_command_line(self) -> None:
-        self.command_line = CommandLine(self)
-        dock = QDockWidget(tr("Command"), self)
-        dock.setObjectName("command_dock")
-        dock.setWidget(self.command_line)
-        dock.setFeatures(QDockWidget.DockWidgetFloatable | QDockWidget.DockWidgetMovable)
-        dock.setTitleBarWidget(QWidget(dock))  # slim: no dock title bar
-        self.addDockWidget(Qt.BottomDockWidgetArea, dock)
-        self._command_dock = dock
+        # over the drawing, not docked under it: the canvas keeps its height
+        self.command_line = CommandLine(self.centralWidget())
+        self._place_command_line()
 
         self.history = History()
         # Every mutation of the drawing goes through History; that is where
@@ -2628,11 +2624,10 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         bind("Ctrl+F4", self.close_document)                  # CLOSE
 
     def _toggle_command_line(self) -> None:
-        dock = self._command_dock
-        if dock.isVisible():
-            dock.hide()
+        if self.command_line.isVisible():
+            self.command_line.hide()
         else:
-            dock.show()
+            self.command_line.show()
             self.command_line.input.setFocus()
             self.command_line.echo(tr("Command line shown (Ctrl+9 hides it)."))
 
@@ -4268,6 +4263,15 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         self._layers_dock.visibilityChanged.connect(
             lambda _v: QTimer.singleShot(0, self._place_sidebar_handle))
         self._place_sidebar_handle()
+
+    def _place_command_line(self) -> None:
+        from shiboken6 import isValid
+
+        line, view = getattr(self, "command_line", None), self.viewport
+        if line is None or not isValid(view) or not isValid(line):
+            return
+        host = line.parentWidget()
+        line.place(QRect(view.mapTo(host, QPoint(0, 0)), view.size()))
 
     def _place_sidebar_handle(self) -> None:
         """On the resize line between the drawing and the sidebar, centred
@@ -5991,12 +5995,10 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
 
         saved = getattr(self, "_clean_screen_saved", None)
         if saved is None:
-            bars = [w for w in (
-                        list(self.findChildren(
-                            QToolBar, options=Qt.FindDirectChildrenOnly))
-                        + list(self.findChildren(
-                            QDockWidget, options=Qt.FindDirectChildrenOnly)))
-                    if w is not self._command_dock]
+            bars = [*self.findChildren(
+                        QToolBar, options=Qt.FindDirectChildrenOnly),
+                    *self.findChildren(
+                        QDockWidget, options=Qt.FindDirectChildrenOnly)]
             self._clean_screen_saved = [(w, w.isVisible()) for w in bars]
             for w in bars:
                 w.hide()

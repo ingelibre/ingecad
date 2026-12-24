@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtTest import QTest
 
 from core import i18n
@@ -69,7 +69,7 @@ def test_the_options_leave_room_to_type(win):
         win._on_command_submitted(text)
     line = win.command_line
     for width in (1400, 700, 400, 260):
-        line.resize(width, 110)
+        line.resize(width, line.height())
         line._fit_row()
         line.box.layout().activate()
         used = line._name.sizeHint().width() + sum(
@@ -112,39 +112,74 @@ def test_the_historys_colours_follow_the_theme(win, qapp):
         theme.choose(before)
 
 
-def test_the_last_line_of_the_history_sits_at_its_foot(win, qapp):
-    history = win.command_line.history
-    for n in range(30):
-        win.command_line.echo(str(n))
-    qapp.processEvents()
-    history.setFixedHeight(history.sizeHint().height())
-    win.command_line.echo("last")
-    qapp.processEvents()
-    shown = (history.document().blockCount()
-             - history.verticalScrollBar().value())
-    assert shown == 4
+def test_it_floats_in_the_middle_of_the_drawings_foot(win, qapp):
+    line, view = win.command_line, win.viewport
+    for width in (1900, 1500, 900):
+        win.resize(width, 800)
+        qapp.processEvents()
+        here = QRect(line.mapTo(win, QPoint(0, 0)), line.size())
+        canvas = QRect(view.mapTo(win, QPoint(0, 0)), view.size())
+        assert canvas.contains(here), width                 # over it
+        assert abs(here.center().x() - canvas.center().x()) <= 1
+        assert 5 < canvas.bottom() - here.bottom() < 30
+        assert here.width() <= max(920, canvas.width() * 0.61)
+        assert here.width() >= min(canvas.width() - 12, 900)
 
 
-def test_it_stands_in_the_middle_of_a_wide_window(win, qapp):
+def test_the_last_lines_pass_by_and_let_clicks_through(win, qapp):
+    line, view = win.command_line, win.viewport
+    host = line.parentWidget()
+    line.echo("hello")
+    history = line.history
+    assert history.isVisible() and not history.geometry().intersects(
+        line.geometry())
+    assert (history.document().blockCount()
+            - history.verticalScrollBar().value()) <= 3
+    assert host.childAt(history.geometry().center()) is view
+    assert host.childAt(line.geometry().center()) is not view
+    line._last_words.setInterval(1)
+    line.echo("bye")
+    QTest.qWait(50)
+    assert not history.isVisible() and line.isVisible()
+
+
+def test_a_pinned_history_stays_and_is_remembered(win, qapp):
     line = win.command_line
-    line.setParent(None)
-    line.show()
-    try:
-        for width, wide in ((1800, True), (1400, True), (600, False)):
-            line.resize(width, 110)
-            qapp.processEvents()
-            left, box = line.box.x(), line.box.width()
-            assert abs(left - (width - left - box)) <= 1, width     # centred
-            assert line.history.x() == left
-            assert (box < width * 0.7) is wide, width
-            assert box >= min(width - 12, 800)
-    finally:
-        win._command_dock.setWidget(line)
-
-
-def test_it_does_not_keep_the_window_from_narrowing(win, qapp):
-    before = win.command_line.minimumSizeHint().width()
-    for text in ("PLINE", "0,0"):
-        win._on_command_submitted(text)
+    host = line.parentWidget()
+    for n in range(30):
+        line.echo(str(n))
+    line._last_words.stop()
+    line._settle_history()
+    QTest.mouseClick(line.pin, Qt.LeftButton)
+    history = line.history
+    assert history.isVisible()
     qapp.processEvents()
-    assert win.command_line.minimumSizeHint().width() == before <= 300
+    line.echo("last")
+    qapp.processEvents()
+    assert (history.document().blockCount()
+            - history.verticalScrollBar().value()) == 8
+    under = host.childAt(history.geometry().center())
+    assert history.isAncestorOf(under)                      # scrolls, copies
+    win._toggle_command_line()
+    assert not history.isVisible() and not line.isVisible()
+    win._toggle_command_line()
+    assert history.isVisible() and line.isVisible()
+    other = MainWindow()
+    try:
+        assert other.command_line.pin.isChecked()
+    finally:
+        other.close()
+
+
+@pytest.mark.parametrize("language", ["en", "es"])
+def test_every_option_of_a_polyline_fits_on_a_common_screen(win, language):
+    i18n.set_language(language)
+    try:
+        for text in ("PLINE", "0,0", "10,0"):
+            win._on_command_submitted(text)
+        buttons = win.command_line.option_buttons
+        assert len(buttons) == 6
+        assert [b for b in buttons if b.isHidden()] == []
+        assert not win.command_line._prompt.isHidden()
+    finally:
+        i18n.set_language("en")

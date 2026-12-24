@@ -8,7 +8,7 @@ command window ran the full width of the frame and cut the sidebar short --
 """
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, QRect, Qt
 
 
 def _window(qapp):
@@ -26,7 +26,8 @@ def test_the_sidebar_runs_to_the_bottom_and_the_command_bar_stops_at_it(qapp):
     win = _window(qapp)
     try:
         side = win._layers_dock.geometry()
-        cmd = win._command_dock.geometry()
+        line = win.command_line
+        cmd = QRect(line.mapTo(win, QPoint(0, 0)), line.size())
         assert side.height() > 0 and cmd.width() > 0, "no layout was computed"
         assert side.bottom() >= cmd.bottom(), (
             f"the sidebar stops at {side.bottom()} while the command window "

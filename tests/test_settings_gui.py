@@ -264,7 +264,7 @@ def test_clean_screen_hides_all_but_the_command_window(qapp):
         assert not win._standard_toolbar.isVisible()
         assert not win._modify_toolbar.isVisible()
         assert not win._layers_dock.isVisible()
-        assert win._command_dock.isVisible()
+        assert win.command_line.isVisible()
         assert win.menuBar().isVisible() == menu_before   # untouched
         win.toggle_clean_screen()
         assert win._standard_toolbar.isVisible()

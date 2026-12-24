@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Marco Sumari Tellez and IngeCAD contributors.
-"""The classic command window, drawn as one panel: the history above, and
-below it a single box with the running command, its prompt, its options --
-which can be clicked -- and what is being typed.
+"""The classic command window, floating over the drawing: a single box with
+the running command, its prompt, its options -- which can be clicked -- and
+what is being typed. The last lines of the history show above it for a
+moment, letting clicks through to the drawing, or stay if they are pinned.
 
 Muscle-memory semantics live here: Space and Enter both execute, Enter on
 an empty prompt repeats the last command (the dispatcher handles that),
@@ -14,7 +15,7 @@ from __future__ import annotations
 import re
 from functools import partial
 
-from PySide6.QtCore import QEvent, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QRect, QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QFont,
     QKeyEvent,
@@ -26,7 +27,6 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
-    QLayout,
     QLineEdit,
     QPlainTextEdit,
     QToolButton,
@@ -38,30 +38,36 @@ from core.i18n import tr
 from core.i18n.keywords import shown_options
 from views import theme
 
-_STYLE = """
-CommandLine { background: @panel; }
-CommandLine QPlainTextEdit {
-    background: transparent;
+#: the history stays open above the box instead of passing by
+SETTING_HISTORY = "display/command_history"
+
+_HISTORY_STYLE = """
+QPlainTextEdit {
+    background: @command_history;
     color: @text_well;
-    border: none;
+    border: 1px solid @border;
+    border-radius: 6px;
     font-family: "Cascadia Mono", "Consolas", "DejaVu Sans Mono", monospace;
 }
-CommandLine QScrollBar:vertical {
+QScrollBar:vertical {
     background: transparent;
     border: none;
     width: 8px;
     margin: 0;
 }
-CommandLine QScrollBar::handle:vertical {
+QScrollBar::handle:vertical {
     background: @grip;
     border-radius: 3px;
     min-height: 18px;
     margin: 0 1px;
 }
-CommandLine QScrollBar::add-line:vertical,
-CommandLine QScrollBar::sub-line:vertical { height: 0; }
-CommandLine QScrollBar::add-page:vertical,
-CommandLine QScrollBar::sub-page:vertical { background: transparent; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+QScrollBar::add-page:vertical,
+QScrollBar::sub-page:vertical { background: transparent; }
+"""
+
+_STYLE = """
+CommandLine { background: transparent; }
 QFrame#command_box {
     background: @well;
     border: 1px solid @border;
@@ -83,7 +89,16 @@ QToolButton#command_option {
     background: @menu_button;
     border: 1px solid @border;
     border-radius: 4px;
-    padding: 1px 7px;
+    padding: 1px 5px;
+}
+QToolButton#command_pin {
+    color: @note;
+    background: transparent;
+    border: none;
+    padding: 0 5px;
+}
+QToolButton#command_pin:hover, QToolButton#command_pin:checked {
+    color: @icon_accent;
 }
 QToolButton#command_option:hover { border-color: @icon_accent; }
 QToolButton#command_option:pressed { background: @menu_button_pressed; }
@@ -111,13 +126,13 @@ class _HistoryColors(QSyntaxHighlighter):
 
 
 def _option_text(words: str, key: str) -> str:
-    """"Close  C": the option and the letters that type it. The capitals
+    """"Close C": the option and the letters that type it. The capitals
     that mark them in a prompt ("mOdo") are not needed beside them."""
     if words.upper() == key:
         return words
     if any(c.islower() for c in words):
         words = words[:1].upper() + words[1:].lower()
-    return f"{words}  {key}"
+    return f"{words} {key}"
 
 
 class _PromptLabel(QLabel):
@@ -132,6 +147,10 @@ class _PromptLabel(QLabel):
     def show_text(self, text: str) -> None:
         self._whole = text
         self.setToolTip(text)
+
+    def wanted(self) -> int:
+        """The pixels its whole text takes."""
+        return self.fontMetrics().horizontalAdvance(self._whole)
 
     def fit(self, room: int) -> int:
         """Take at most ``room`` pixels; returns those taken."""
@@ -273,23 +292,21 @@ class _PromptEdit(QLineEdit):
 
 
 class _History(QPlainTextEdit):
-    """Four lines tall unless the user drags the canvas's edge for more."""
+    """The command history, a card above the box."""
 
-    def _tall(self, lines: int) -> int:
+    def tall(self, lines: int) -> int:
         self.ensurePolished()                  # the font is the style sheet's
         # a line of text is up to one pixel over the font's spacing, and one
         # that only half fits is left blank
         return lines * (self.fontMetrics().lineSpacing() + 1) + 14
 
-    def sizeHint(self) -> QSize:  # noqa: N802
-        return QSize(400, self._tall(4))
-
-    def minimumSizeHint(self) -> QSize:  # noqa: N802
-        return QSize(120, self._tall(2))
-
 
 class CommandLine(QWidget):
-    """History + prompt, docked at the bottom of the main window."""
+    """The typing box, floating at the foot of the drawing, and its history.
+
+    Both are children of the same parent, side by side: the history lets the
+    mouse through to the drawing under it, which a child of the box could
+    not. The window says where they go (:meth:`place`)."""
 
     submitted = Signal(str)
     cancelled = Signal()
@@ -301,8 +318,15 @@ class CommandLine(QWidget):
         self.setObjectName("CommandLine")
         theme.style(self, _STYLE)
 
-        self.setAttribute(Qt.WA_StyledBackground, True)
-        self.history = _History(self)
+        self.setCursor(Qt.ArrowCursor)         # not the drawing's crosshair
+        self.history = _History(parent if parent is not None else self)
+        theme.style(self.history, _HISTORY_STYLE)
+        self.history.hide()
+        self._area = QRect()
+        self._last_words = QTimer(self)
+        self._last_words.setSingleShot(True)
+        self._last_words.setInterval(self.LAST_WORDS_MS)
+        self._last_words.timeout.connect(self._settle_history)
         self.history.setReadOnly(True)
         self.history.setMaximumBlockCount(500)
         self.history.setFocusPolicy(Qt.NoFocus)
@@ -332,9 +356,18 @@ class CommandLine(QWidget):
         row.addWidget(self._name)
         row.addWidget(self._prompt)
         self._options = QHBoxLayout()
-        self._options.setSpacing(4)
+        self._options.setSpacing(3)
         row.addLayout(self._options)
         row.addWidget(self.input, 1)
+        self.pin = QToolButton(self.box)
+        self.pin.setObjectName("command_pin")
+        self.pin.setText("▴")
+        self.pin.setCheckable(True)
+        self.pin.setChecked(QSettings().value(SETTING_HISTORY, False, type=bool))
+        self.pin.setFocusPolicy(Qt.NoFocus)
+        self.pin.setToolTip(tr("Keep the command history open (F2: all of it)"))
+        self.pin.toggled.connect(self._pin_history)
+        row.addWidget(self.pin)
         self._name.hide()
         self._prompt.hide()
         self.input.setPlaceholderText(tr("Type a command"))
@@ -351,16 +384,65 @@ class CommandLine(QWidget):
                 lambda pos, w=widget: self._context_menu(w, pos))
 
         layout = QVBoxLayout(self)
-        layout.setSizeConstraint(QLayout.SetNoConstraint)
-        layout.setContentsMargins(6, 3, 6, 5)
-        layout.setSpacing(3)
-        layout.addWidget(self.history, 1)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.box)
+        self._settle_history()
+
+    # -- where it floats --------------------------------------------------------
+    LAST_WORDS_MS = 7000        # how long the last lines stay up
+    _LINES, _LINES_PINNED = 3, 8
+    _FOOT = 12                  # from the drawing's lower edge
+    _SIDE = 6                   # from its sides, at least
+    _COLUMN = 920               # the width under which it is never squeezed
+
+    def place(self, area: QRect) -> None:
+        """Float in the middle of the foot of ``area`` (the drawing), in the
+        parent's coordinates."""
+        self._area = QRect(area)
+        whole = area.width() - 2 * self._SIDE
+        width = max(120, min(whole, max(self._COLUMN, round(whole * 0.6))))
+        height = self.sizeHint().height()
+        self.setGeometry(area.x() + (area.width() - width) // 2,
+                         area.bottom() + 1 - self._FOOT - height,
+                         width, height)
+        lines = self._LINES_PINNED if self.pin.isChecked() else self._LINES
+        room = max(0, self.y() - 4 - area.y() - self._SIDE)
+        tall = min(self.history.tall(lines), room)
+        self.history.setGeometry(self.x(), self.y() - 4 - tall, width, tall)
+        self._to_the_end()
+        self.history.raise_()
+        self.raise_()
+
+    def _to_the_end(self) -> None:
+        bar = self.history.verticalScrollBar()
+        bar.setValue(bar.maximum())
+
+    def _pin_history(self, on: bool) -> None:
+        QSettings().setValue(SETTING_HISTORY, bool(on))
+        self._last_words.stop()
+        self._settle_history()
+        self.place(self._area)
+
+    def _settle_history(self) -> None:
+        """Up while pinned or just written to. Unpinned it only passes by:
+        a click on it is a click on the drawing."""
+        pinned = self.pin.isChecked()
+        self.history.setAttribute(Qt.WA_TransparentForMouseEvents, not pinned)
+        self.history.setVerticalScrollBarPolicy(
+            Qt.ScrollBarAsNeeded if pinned else Qt.ScrollBarAlwaysOff)
+        self.history.setVisible(not self.isHidden() and (
+            pinned or self._last_words.isActive()))
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        self._settle_history()
+
+    def hideEvent(self, event) -> None:  # noqa: N802
+        super().hideEvent(event)
+        if self.isHidden():             # not just the window minimized
+            self.history.hide()
 
     # -- the running command ----------------------------------------------------
-    _SIDE = 6           # the margin at least
-    _COLUMN = 820       # the width under which it is never squeezed
-
     def show_running(self, name: str, prompt: str) -> None:
         """What runs and what it asks, inside the typing box; both empty at
         the Command: prompt."""
@@ -403,35 +485,24 @@ class CommandLine(QWidget):
         self.submitted.emit(key)
 
     def _fit_row(self) -> None:
-        """The typing keeps its room: the options that do not fit are left
-        to the keyboard (the history lists them all), then the prompt is
-        cut."""
-        room = self._column_width() - self._name.sizeHint().width() - 170
+        """The typing keeps its room. Then the options, whole; the prompt
+        is cut to what is left (the history has it entire). Options that
+        still do not fit are left to the keyboard."""
+        room = self.width() - self._name.sizeHint().width() - 175
+        for_options = room - min(self._prompt.wanted(), 80)
         taken = 0
         for button in self.option_buttons:
-            taken += button.sizeHint().width() + 4
-            button.setVisible(taken <= room * 0.7)
-        used = sum(b.sizeHint().width() + 4 for b in self.option_buttons
-                   if not b.isHidden())
-        self._prompt.fit(max(0, room - used))
+            wide = button.sizeHint().width() + 4
+            fits = taken + wide <= for_options
+            button.setVisible(fits)
+            # the first that does not fit ends the list: no gaps in it
+            for_options, taken = (for_options, taken + wide) if fits \
+                else (0, taken)
+        self._prompt.fit(max(0, room - taken))
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
-        side = (self.width() - self._column_width()) // 2
-        self.layout().setContentsMargins(side, 3, side, 5)
         self._fit_row()
-
-    def minimumSizeHint(self) -> QSize:  # noqa: N802
-        """Never the side margins nor a prompt's options: they would keep
-        the window, or the canvas beside a panel, from getting narrower."""
-        return QSize(240, super().minimumSizeHint().height())
-
-    def _column_width(self) -> int:
-        """The history and the box stand in the middle, not from edge to
-        edge: a wide window does not send the eye to its far corner. A
-        narrow one gives them all it has."""
-        whole = self.width() - 2 * self._SIDE
-        return min(whole, max(self._COLUMN, round(whole * 0.6)))
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802
         if watched is self.input and event.type() in (QEvent.FocusIn,
@@ -465,8 +536,9 @@ class CommandLine(QWidget):
     def echo(self, text: str) -> None:
         self.history.appendPlainText(text)
         self._prompt_open = False
-        scrollbar = self.history.verticalScrollBar()
-        scrollbar.setValue(scrollbar.maximum())
+        self._to_the_end()
+        self._last_words.start()
+        self._settle_history()
 
     def echo_prompt(self, text: str) -> None:
         """A command's prompt: written, and left open for its answer."""

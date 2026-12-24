@@ -151,12 +151,12 @@ def test_ctrl_j_repeats_the_last_command_and_ctrl_bracket_cancels(qapp):
 def test_ctrl_9_ctrl_i_ctrl_1_and_the_layout_keys(qapp):
     win = _window(qapp)
     try:
-        assert win._command_dock.isVisible() or not win.isVisible()
-        shown = win._command_dock.isVisibleTo(win)
+        assert win.command_line.isVisible() or not win.isVisible()
+        shown = win.command_line.isVisibleTo(win)
         _press(qapp, win, "Ctrl+9")
-        assert win._command_dock.isVisibleTo(win) is (not shown)
+        assert win.command_line.isVisibleTo(win) is (not shown)
         _press(qapp, win, "Ctrl+9")
-        assert win._command_dock.isVisibleTo(win) is shown
+        assert win.command_line.isVisibleTo(win) is shown
         assert win._coords_label.isVisibleTo(win)
         _press(qapp, win, "Ctrl+I")
         assert not win._coords_label.isVisibleTo(win)
