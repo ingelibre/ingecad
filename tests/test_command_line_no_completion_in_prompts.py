@@ -24,7 +24,10 @@ def win(qapp, clean_settings):
     w = MainWindow()
     w.new_document()
     w.show()
-    qapp.processEvents()
+    # Qt completes inline only in the line edit that has the focus, and
+    # under Xvfb no window manager gives it to a window on its own.
+    w.activateWindow()
+    assert QTest.qWaitForWindowActive(w)
     yield w
     if w.tools.active():
         w.tools.cancel()
