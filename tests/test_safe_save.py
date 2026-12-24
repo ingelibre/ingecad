@@ -234,3 +234,34 @@ def test_dxfout_that_fails_keeps_the_file_it_was_replacing(
     finally:
         win.document.dirty = False
         win.close()
+
+
+def test_a_file_no_one_else_may_write_is_said_in_use_and_leaves_no_copy(
+        tmp_path, monkeypatch):
+    """A real Windows lock refuses every way of writing, the restoring copy
+    included: it used to end in a path of the temporary folder."""
+    import builtins
+    import io
+
+    target = tmp_path / "plan.dwg"
+    target.write_bytes(b"old")
+    temp = tmp_path / "temp"
+    temp.mkdir()
+    monkeypatch.setattr(safe_save.tempfile, "tempdir", str(temp))
+    monkeypatch.setattr(safe_save, "_swap", lambda staged, target: False)
+    real = io.open
+
+    def held(file, mode="r", *args, **kwargs):
+        if str(file) == str(target) and set(mode) & set("wax+"):
+            raise PermissionError(13, "Permission denied", str(file))
+        return real(file, mode, *args, **kwargs)
+
+    monkeypatch.setattr(io, "open", held)
+    monkeypatch.setattr(builtins, "open", held)
+    with pytest.raises(safe_save.FileInUse) as caught:
+        with safe_save.replacing(target) as staged:
+            staged.write_bytes(b"new")
+    assert caught.value.filename == str(target)
+    assert target.read_bytes() == b"old"
+    assert list(temp.iterdir()) == []
+    assert [p.name for p in tmp_path.iterdir() if p.is_file()] == ["plan.dwg"]
