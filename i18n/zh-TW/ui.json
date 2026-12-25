@@ -1891,7 +1891,7 @@
   "{prompt} <{default}>:": "{prompt} <{default}>：",
   "Browse...": "瀏覽...",
   "Select Drawing File": "選取圖面檔案",
-  "Block \"{name}\" already exists. Redefine it? [Yes/No] <No>:": "圖塊「{name}」已存在。是否重新定義？[是(Y)/否(N)] <否>：",
+  "Block \"{name}\" already exists. Redefine it? [Yes/No] <No>:": "圖塊「{name}」已存在。是否重新定義？[是(Y)/否(N)] <N>：",
   "Block {name} redefined.": "已重新定義圖塊 {name}。",
   "Cannot read {file}: {error}": "無法讀取 {file}：{error}",
   "1 mm on paper = {n:g} {unit}": "圖紙上 1 mm = {n:g} {unit}",
