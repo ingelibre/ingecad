@@ -184,7 +184,7 @@ What works today:
   `BORRA`, `RECORTA`…) with English never stopping to work underneath.
   **A language is a folder** under `i18n/` — adding one needs no Python.
   The community has added French, Korean, Portuguese (Brazil and Portugal),
-  Spanish (Spain), Simplified Chinese, Czech, Thai, Lao and the first Hindi
+  Spanish (Spain), Simplified and Traditional Chinese, Czech, Thai, Lao and the first Hindi
   strings.
 - **Fast on real drawings**: dimensions appear the instant you place them
   (was seconds on big plans), regeneration ~2× on the heaviest surveys,
