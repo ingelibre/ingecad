@@ -8,10 +8,6 @@
 # over nothing while Wayland is up. Do NOT force xcb from here — native
 # Wayland is the better session when it works, which is nearly always.
 #
-# pip installed the dependencies under /app's prefix; the runtime's python
-# does not look there on its own, whatever its version happens to be.
-PYVER=$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')
-export PYTHONPATH="/app/lib/python${PYVER}/site-packages:${PYTHONPATH}"
 # The runtime's fontconfig turns subpixel smoothing off (10-sub-pixel-none)
 # whatever the desktop is set to, and the text looks blurred on a monitor at
 # 100 %, next to the same text on a scaled laptop screen. Ask the desktop,
@@ -46,4 +42,4 @@ fi
 # outside the sandbox and answers "/app/ingecad not found". Python puts the
 # script's own directory on sys.path, so the imports do not need the cd.
 cd "${HOME:-/}" 2>/dev/null || cd /
-exec python3 /app/ingecad/main.py "$@"
+exec /app/python/bin/python3 /app/ingecad/main.py "$@"

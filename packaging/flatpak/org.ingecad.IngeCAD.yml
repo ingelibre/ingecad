@@ -71,15 +71,31 @@ modules:
         mirror-urls:
           - https://web.mit.edu/kerberos/dist/krb5/1.21/krb5-1.21.3.tar.gz
 
+  # Our own Python. The runtime's is built without profile-guided
+  # optimisation and with frame pointers: the same drawing took half as long
+  # again to read and to draw as under this one, which is the build uv
+  # installs (PGO + LTO). Relocatable, it lives whole in /app/python. Tk,
+  # IDLE and the headers are left out.
+  - name: python
+    buildsystem: simple
+    build-commands:
+      - mkdir -p ${FLATPAK_DEST}/python
+      - cp -a . ${FLATPAK_DEST}/python/
+      - cd ${FLATPAK_DEST}/python && rm -rf include share lib/tcl* lib/tk* lib/itcl* lib/thread* lib/libtcl* lib/libtk* lib/pkgconfig lib/python3.14/idlelib lib/python3.14/tkinter lib/python3.14/turtledemo lib/python3.14/lib-dynload/_tkinter*
+    sources:
+      - type: archive
+        url: https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.14.11%2B20261215-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz
+        sha256: af8720bd1e0d71d84f3da6cbf0d8ac93fc1bc381e868f173c880a3f134bd0b19
+
   - name: ingecad
     buildsystem: simple
     build-options:
       build-args:
         - --share=network        # pip downloads the wheels (self-dist only)
     build-commands:
-      # 1. Python dependencies into /app's prefix. pytest is a test tool.
+      # 1. Dependencies into our Python (above). pytest is a test tool.
       - grep -vE '^\s*pytest\b' requirements.txt > reqs.txt
-      - pip3 install --prefix=${FLATPAK_DEST} --no-warn-script-location -r reqs.txt
+      - ${FLATPAK_DEST}/python/bin/python3 -m pip install --no-warn-script-location -r reqs.txt
       # 2. The application, as source — GPL code hides from nobody.
       - mkdir -p ${FLATPAK_DEST}/ingecad
       - cp -a main.py core views render formats tools plugins resources i18n LICENSE ${FLATPAK_DEST}/ingecad/
@@ -87,7 +103,7 @@ modules:
       # Compiled here: /app is read-only, so Python cannot keep what it
       # compiles and did it again at every start (a third of the start-up).
       # Unchecked, because OSTree resets the sources' dates.
-      - python3 -m compileall -q --invalidation-mode unchecked-hash ${FLATPAK_DEST}/ingecad
+      - ${FLATPAK_DEST}/python/bin/python3 -m compileall -q --invalidation-mode unchecked-hash ${FLATPAK_DEST}/ingecad
       # 3. Launcher + desktop integration
       - install -Dm755 packaging/flatpak/flatpak-launcher.sh ${FLATPAK_DEST}/bin/ingecad
       - install -Dm644 packaging/flatpak/${FLATPAK_ID}.desktop ${FLATPAK_DEST}/share/applications/${FLATPAK_ID}.desktop
@@ -120,8 +136,7 @@ modules:
       #    the sandbox and opening a real plan.
       - |
         set -e
-        PYVER=$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')
-        PS=${FLATPAK_DEST}/lib/python${PYVER}/site-packages/PySide6
+        PS=$(echo ${FLATPAK_DEST}/python/lib/python3.*/site-packages/PySide6)
         cd "$PS"
         rm -rf Qt/qml Qt/resources Qt/libexec Qt/metatypes examples typesystems glue include
         rm -f  assistant designer linguist lupdate lrelease qmlformat qmllint qmlls qsb balsam* svgtoqml

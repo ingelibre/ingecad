@@ -2,8 +2,10 @@
 
 ## Unreleased
 
-- **The Flatpak starts a third faster**: its Python files come compiled now,
-  instead of being compiled again at every start.
+- **A faster Flatpak**: it brings its own optimised Python, and its files come
+  compiled instead of being compiled again at every start. The window is up
+  in a little over half the time, and a big drawing opens about a quarter
+  sooner. The download grows by some 25 MB.
 - **Sharp text in the Flatpak on every monitor.** It follows the desktop's
   font smoothing now; the sandbox had subpixel smoothing off, and the text
   looked blurred on a monitor at 100 %.
