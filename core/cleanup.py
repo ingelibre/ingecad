@@ -235,6 +235,25 @@ def used_linetypes(doc, entities=None, dropping_layers=()) -> set[str]:
     return used | _PROTECTED_LTYPES
 
 
+def _unused_layers(doc, kept) -> list[str]:
+    """Layers nothing in ``kept`` is on: entities, viewport freeze lists, the
+    current one and 0/Defpoints count as use."""
+    used = {str(e.dxf.get("layer", "0")).upper() for e in kept}
+    used |= _PROTECTED_LAYERS
+    used.add(str(doc.header.get("$CLAYER", "0")).upper())
+    for e in kept:
+        if e.dxftype() == "VIEWPORT":
+            used |= {str(n).upper() for n in (getattr(e, "frozen_layers", ()) or ())}
+    return sorted(l.dxf.name for l in doc.layers
+                  if l.dxf.name.upper() not in used)
+
+
+def unreferenced_layers(doc) -> list[str]:
+    """The layers that can go on their own, every block staying where it is
+    (:func:`candidates` also counts on the unused blocks going)."""
+    return _unused_layers(doc, list(_entities_kept(doc, ())))
+
+
 def candidates(doc, nested: bool = True) -> dict[str, list]:
     """What PURGE may remove, per category: names, or entities for the
     unnamed categories (zero-length geometry, empty text)."""
@@ -247,14 +266,7 @@ def candidates(doc, nested: bool = True) -> dict[str, list]:
     def ci(names):
         return {str(n).upper() for n in names if n}
 
-    # layers: entities, viewport freeze lists, the current one, 0/Defpoints
-    used_layers = ci(e.dxf.get("layer", "0") for e in kept) | _PROTECTED_LAYERS
-    used_layers.add(str(header.get("$CLAYER", "0")).upper())
-    for e in kept:
-        if e.dxftype() == "VIEWPORT":
-            used_layers |= ci(getattr(e, "frozen_layers", []) or [])
-    out["layers"] = sorted(l.dxf.name for l in doc.layers
-                           if l.dxf.name.upper() not in used_layers)
+    out["layers"] = _unused_layers(doc, kept)
     dropping_layers = ci(out["layers"])
     used_lt = used_linetypes(doc, kept, dropping_layers)
     out["ltypes"] = sorted(lt.dxf.name for lt in doc.linetypes

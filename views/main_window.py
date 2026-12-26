@@ -378,6 +378,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         # first changed and is reset by a real save, exactly as AutoCAD
         # documents it. The write itself runs on a worker.
         self._autosave_worker = None
+        self._layer_walk = None               # LAYWALK's window while it is open
         self._save_worker = None
         #: When the drawing last changed. The automatic save waits for a
         #: pause, so the one moment it can make the app wait -- an edit
@@ -1673,6 +1674,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
              icon="LAYER")
         cmd_item(format_menu, tr("Linetype..."), "LINETYPE")
         layer_tools = format_menu.addMenu(tr("Layer Tools"))
+        cmd_item(layer_tools, tr("Layer Walk..."), "LAYWALK", icon=False)
         cmd_item(layer_tools, tr("Layer Isolate"), "LAYISO")
         cmd_item(layer_tools, tr("Layer Unisolate"), "LAYUNISO")
         cmd_item(layer_tools, tr("Layer Off"), "LAYOFF")
@@ -2401,6 +2403,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         self.plugins.selection_changed()
 
     def _on_command_submitted(self, text: str) -> None:
+        self._stop_layer_walk()
         if (self.tools.active() or self.tools.grip_hot()
                 or self.dispatcher.pending_prompt is not None):
             self.command_line.echo_answer(text)     # "prompt: answer"
@@ -4871,6 +4874,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         d.register("CLEANSCREENON", lambda *a: self._clean_screen(True))
         d.register("CLEANSCREENOFF", lambda *a: self._clean_screen(False))
         d.register("LAYON", lambda *a: self._cmd_layon())
+        d.register("LAYWALK", lambda *a: self._cmd_laywalk())
         d.register("LAYTHW", lambda *a: self._cmd_laythw())
         d.register("LAYUNISO", lambda *a: self._cmd_layuniso())
         d.register("SAVE", lambda *a: self.save_document())
@@ -5147,25 +5151,43 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         scene has been rebuilt since it was hidden and no longer carries
         them.
         """
+        return self.apply_layers_visibility({layer_name: visible})
+
+    def apply_layers_visibility(self, changes: dict, inside=None) -> bool:
+        """:meth:`apply_layer_visibility` for several layers, in one pass
+        over the scene. ``inside``: the layers that live in blocks, for a
+        caller that already knows them."""
         from core import layers as layer_ops
 
         document = self.document
         if document is None or self.viewport._scene is None:
             return False
-        handles = [e.dxf.handle for e in self._drawn_entities_of_layer(layer_name)
-                   if e.dxf.get("handle", None)]
-        if not handles:
-            return False        # nothing of it is drawn: let the regen decide
-        if visible:
-            if not self.viewport.unhide_handles(handles):
-                return False    # rebuilt without them: only a regen can help
-        else:
-            self.viewport.hide_handles(handles)
+        drawn: dict[str, list] = {name: [] for name in changes}
+        for entity in self._drawn_entities_of_layers(changes):
+            drawn[entity.dxf.layer].append(entity.dxf.handle)
+        exact = True
+        hide: list = []
+        for name, handles in drawn.items():
+            if not handles:
+                exact = False     # nothing of it is drawn: let the regen decide
+            elif not changes[name]:
+                hide += handles
+            elif not self.viewport.unhide_handles(handles):
+                exact = False     # rebuilt without them: only a regen can help
+        if hide:
+            self.viewport.hide_handles(hide)
         self.viewport.update()
-        return layer_name not in layer_ops.layers_inside_blocks(document)
+        if not exact:
+            return False
+        if inside is None:
+            inside = layer_ops.layers_inside_blocks(document)
+        return inside.isdisjoint(changes)
 
     def _drawn_entities_of_layer(self, layer_name: str) -> list:
         """The entities of that layer the current scene actually draws."""
+        return self._drawn_entities_of_layers((layer_name,))
+
+    def _drawn_entities_of_layers(self, layer_names) -> list:
         document = self.document
         scene = self.viewport._scene
         if document is None or scene is None:
@@ -5178,7 +5200,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         for handle in ranges:
             entity = db.get(handle)
             if (entity is not None and entity.is_alive
-                    and entity.dxf.get("layer", None) == layer_name):
+                    and entity.dxf.get("layer", None) in layer_names):
                 found.append(entity)
         return found
 
@@ -6083,6 +6105,77 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         self.command_line.echo(tr("All layers have been thawed."))
         self.regen_in_memory()
 
+    def _cmd_laywalk(self) -> None:
+        """LAYWALK: look at the drawing layer by layer (p. 1028)."""
+        if self.document is None:
+            return
+        if self._layer_walk is not None:
+            self._layer_walk.activateWindow()
+            return
+        from core import layers as layer_ops
+        from views.layerwalk_dialog import LayerWalkDialog
+
+        self._autosave_gate()        # a save in flight reads the layer table
+        self.tools.clear_selection()
+        viewport, scene = self.viewport, self.viewport._scene
+        # The picture to come back to. With an edit still in the overlay, or
+        # something hidden, the scene is not the whole picture: no shortcut.
+        self._walk_scene = None
+        if (scene is not None and self._regen_worker is None
+                and not viewport._hidden_rgba and not viewport._hidden_images
+                and not self.tools._pending_render):
+            batches = {bn for ranges in scene.handle_ranges.values()
+                       for bn, _first, _count in ranges}
+            self._walk_scene = (self._active_layout, scene, {
+                bn: getattr(scene, bn).data["rgba"][:, 3].copy()
+                for bn in batches})
+        self._walk_inside = layer_ops.layers_inside_blocks(self.document)
+        self._layer_walk = LayerWalkDialog(self)
+        self._layer_walk.show()
+
+    def show_layer_walk(self, changes: dict) -> None:
+        """The walk changed these layers: {name: visible}."""
+        if not changes:
+            return
+        self.invalidate_vp_model_cache()
+        if (self._walk_scene is None
+                or not self.apply_layers_visibility(changes, self._walk_inside)):
+            self.regen_in_memory()
+
+    def end_layer_walk(self, changes: dict, command) -> None:
+        """The walk's window closes. ``changes``: what putting the layers back
+        changed; ``command``: what keeps them as they were left, or None."""
+        dialog, self._layer_walk = self._layer_walk, None
+        kept, self._walk_scene = self._walk_scene, None
+        if command is not None:
+            self.history.execute(command)      # the picture already shows it
+        elif changes:
+            self.invalidate_vp_model_cache()
+            if kept is not None and kept[0] == self._active_layout:
+                # the scene from before the walk, its hidden vertices back
+                _layout, scene, alphas = kept
+                for name, alpha in alphas.items():
+                    getattr(scene, name).data["rgba"][:, 3] = alpha
+                self.viewport.set_scene(scene)
+                self.tools.mark_scene_merged()
+                self._layout_scenes[self._active_layout] = (
+                    self._scene_key(self.document.revision), scene)
+            else:
+                self.regen_in_memory()
+        if self._layers_panel is not None:
+            self._layers_panel.refresh()
+        self._refresh_props_toolbar()
+        if dialog is not None:
+            dialog.deleteLater()
+
+    def _stop_layer_walk(self) -> None:
+        """Before the drawing is edited, saved or left by some other way in
+        (a script, the AI bridge, the close button): the layers go back."""
+        dialog = getattr(self, "_layer_walk", None)
+        if dialog is not None and not dialog.own_edit:
+            dialog.finish(restore=True)
+            dialog.close()
+
     def _cmd_layuniso(self) -> None:
         """LAYUNISO: restore the state LAYISO saved (session-scoped)."""
         from core.commands import CompositeCommand
@@ -6493,6 +6586,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
 
     def switch_layout(self, name: str) -> None:
         """Model/Layout tabs: re-render the chosen space (AutoCAD tabs)."""
+        self._stop_layer_walk()
         self._vp_warm_pending = name != "Model"
         if self._block_session is not None:
             # AutoCAD hides the tabs entirely while the Block Editor is
@@ -6976,7 +7070,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         """
         if self.document is None or not self.document.dirty:
             return False
-        if self._autosave_worker is not None:
+        if self._autosave_worker is not None or self._layer_walk is not None:
             return False
         if self._save_worker is not None:
             return False        # the drawing is being saved for real
@@ -7041,6 +7135,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         """
         import time as _time
 
+        self._stop_layer_walk()
         self._last_mutation = _time.monotonic()
         worker = self._autosave_worker
         if worker is not None and worker.isRunning():
@@ -7076,6 +7171,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         if getattr(self, "_save_worker", None) is not None:
             event.ignore()             # the window closes after the save
             return
+        self._stop_layer_walk()
         reason = self.plugins.veto("close")
         if reason:
             self.command_line.echo(reason)

@@ -162,7 +162,7 @@ What works today:
   PDF page (rasterized) to trace over, with corner grips, brightness /
   contrast / fade and a transparency degree.
 - **Tables** (plain-geometry grids), **splines**, **revision clouds**,
-  **DRAWORDER** and the layer tools (LAYISO/LAYOFF/LAYON/LAYUNISO).
+  **DRAWORDER** and the layer tools (LAYWALK/LAYISO/LAYOFF/LAYON/LAYUNISO).
 - **Grips on every selectable type**, dimensions included: drag an
   extension origin to re-measure, the line to relocate, the text to move
   the label — with alignment snapping to neighbouring dimensions.

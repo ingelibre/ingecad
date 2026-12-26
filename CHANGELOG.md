@@ -5,6 +5,12 @@
 - **Sharp text in the Flatpak on every monitor.** It follows the desktop's
   font smoothing now; the sandbox had subpixel smoothing off, and the text
   looked blurred on a monitor at 100 %.
+- **LAYWALK, to look at a drawing layer by layer** (Format > Layer Tools >
+  Layer Walk): a window lists the layers and the drawing shows only the ones
+  you select, while zoom and pan go on working. Double-click a layer to keep
+  it always shown, filter the list with `*`, or click an object to see its
+  layer. Closing the window puts every layer back; clear "Restore on exit"
+  to keep what you see, in one undo step (#184).
 - **Traditional Chinese** (#183): the interface and the Roads, Terrain and
   Topography plugins.
 
