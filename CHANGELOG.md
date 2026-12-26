@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The Flatpak starts a third faster**: its Python files come compiled now,
+  instead of being compiled again at every start.
 - **Sharp text in the Flatpak on every monitor.** It follows the desktop's
   font smoothing now; the sandbox had subpixel smoothing off, and the text
   looked blurred on a monitor at 100 %.

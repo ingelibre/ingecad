@@ -84,6 +84,10 @@ modules:
       - mkdir -p ${FLATPAK_DEST}/ingecad
       - cp -a main.py core views render formats tools plugins resources i18n LICENSE ${FLATPAK_DEST}/ingecad/
       - find ${FLATPAK_DEST}/ingecad -name '__pycache__' -type d -exec rm -rf {} +
+      # Compiled here: /app is read-only, so Python cannot keep what it
+      # compiles and did it again at every start (a third of the start-up).
+      # Unchecked, because OSTree resets the sources' dates.
+      - python3 -m compileall -q --invalidation-mode unchecked-hash ${FLATPAK_DEST}/ingecad
       # 3. Launcher + desktop integration
       - install -Dm755 packaging/flatpak/flatpak-launcher.sh ${FLATPAK_DEST}/bin/ingecad
       - install -Dm644 packaging/flatpak/${FLATPAK_ID}.desktop ${FLATPAK_DEST}/share/applications/${FLATPAK_ID}.desktop
