@@ -27,6 +27,11 @@
   on Linux, and nearly twice as fast on one, which also speeds up saving as
   DXF and the automatic save; and the converter no longer slows down with the
   number of objects. What is written is the same to the last byte.
+- **Ctrl+S gives the drawing back at once**: IngeCAD holds the keyboard and
+  the mouse only while it reads the drawing, half a second on that same
+  drawing, and makes and checks the DWG while you go on. "Saved" shows when the
+  file is on the disk. Closing the drawing or the program, or saving again,
+  waits for it; if it fails you are told, and the drawing counts as unsaved.
 - **A drawing whose dimension style names a missing arrow block, text style or
   linetype can be saved.** It opened, and every attempt to save it failed.
 - **A faster Flatpak**: it brings its own optimised Python, and its files come

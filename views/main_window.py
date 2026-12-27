@@ -229,12 +229,15 @@ class _SaveWorker(QThread):
     Plaza Yanque, 10 000 objects), LibreDWG's conversion and the check that
     reads the result back (7.7 s) -- the ~10 s Ctrl+S used to freeze the
     window for. It only READS the drawing, and nothing can change the
-    drawing meanwhile: the window holds keyboard and mouse until it ends."""
+    drawing meanwhile: the window holds keyboard and mouse until ``read``.
+    ``prepare()`` reads and returns ``finish()``, which works on files."""
 
-    def __init__(self, finish) -> None:
+    read = Signal()                  # the drawing is not needed any more
+
+    def __init__(self, prepare) -> None:
         super().__init__()
         self.setObjectName("save")
-        self._finish = finish
+        self._prepare = prepare
         self.result = None
         self.error = None            # the exception, if it failed
 
@@ -243,7 +246,9 @@ class _SaveWorker(QThread):
 
         with gc_guard.paused():      # never collect Qt garbage off the GUI thread
             try:
-                self.result = self._finish()
+                finish = self._prepare()
+                self.read.emit()
+                self.result = finish()
             except Exception as exc:  # noqa: BLE001 - reported on the GUI thread
                 self.error = exc
 
@@ -385,6 +390,9 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         self._autosave_worker = None
         self._layer_walk = None               # LAYWALK's window while it is open
         self._save_worker = None
+        #: The save whose file is still being made while the user works on:
+        #: (worker, document, path, whether it replaces a file), or None.
+        self._save_finishing = None
         #: When the drawing last changed. The automatic save waits for a
         #: pause, so the one moment it can make the app wait -- an edit
         #: landing while the file is being written -- almost never arrives.
@@ -1518,7 +1526,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         self._refresh_recent_menu()
         item(file_menu, tr("Close"), lambda: self.close_document())
         file_menu.addSeparator()
-        item(file_menu, tr("Save"), self.save_document, QKeySequence.Save,
+        item(file_menu, tr("Save"), self.save_and_go_on, QKeySequence.Save,
              icon="SAVEAS")
         item(file_menu, tr("Save As..."), self._save_as_dialog,
              QKeySequence.SaveAs, icon="SAVEAS")
@@ -3685,7 +3693,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
 
         direct("NEW", tr("New"), self.new_document)
         direct("OPEN", tr("Open"), self._open_dialog)
-        direct("SAVE", tr("Save"), self.save_document)
+        direct("SAVE", tr("Save"), self.save_and_go_on)
         cmd("PLOT", tr("Plot"))
         bar.addSeparator()
         cmd("CUTCLIP", tr("Cut"))
@@ -4883,8 +4891,8 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         d.register("LAYWALK", lambda *a: self._cmd_laywalk())
         d.register("LAYTHW", lambda *a: self._cmd_laythw())
         d.register("LAYUNISO", lambda *a: self._cmd_layuniso())
-        d.register("SAVE", lambda *a: self.save_document())
-        d.register("QSAVE", lambda *a: self.save_document())
+        d.register("SAVE", lambda *a: self.save_and_go_on())
+        d.register("QSAVE", lambda *a: self.save_and_go_on())
         d.register("UNITS", lambda *a: self._units_dialog())
         d.register("DDUNITS", lambda *a: self._units_dialog())
         d.register("-UNITS", self._cmd_units_cli)
@@ -6928,6 +6936,16 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
             return self._save_as_dialog()
         return self._write_document(self.document.path)
 
+    def save_and_go_on(self) -> None:
+        """What Ctrl+S runs: the keyboard and the mouse come back as soon as
+        the drawing has been read, a few tenths of a second; the DWG is made
+        and checked behind. Anything that needs it finished -- closing the
+        drawing or the window, another save -- waits (_settle_save)."""
+        if self.document is None or self.document.path is None:
+            self.save_document()
+            return
+        self._write_document(self.document.path, background=True)
+
     def maybe_save_changes(self) -> bool:
         """True when it is safe to replace or discard the current drawing.
 
@@ -6935,6 +6953,8 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         the drawing since it was last saved, you are prompted to save or
         discard the changes." Cancel keeps the drawing as it was.
         """
+        if not self._settle_save():
+            return False                 # it is not on the disk after all
         if self.document is None or not self.document.dirty:
             return True
         answer = QMessageBox.warning(
@@ -7078,7 +7098,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
             return False
         if self._autosave_worker is not None or self._layer_walk is not None:
             return False
-        if self._save_worker is not None:
+        if self._save_worker is not None or self._save_finishing is not None:
             return False        # the drawing is being saved for real
         # A regen does NOT stand in the way: it reads the document, and so
         # does the autosave -- two readers. Waiting for it was measured to
@@ -7156,6 +7176,15 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         self._autosave_gate()
         autosave.discard(*self._autosave_paths())
 
+    def _session_of(self, document):
+        """The tab showing ``document``, or None."""
+        for session in self._sessions:
+            shown = (self.document if session is self._session
+                     else session.document)
+            if shown is document:
+                return session
+        return None
+
     def _autosave_paths(self, session=None):
         """This drawing's .sv$ pair; each tab its own (#71)."""
         from core import autosave
@@ -7220,6 +7249,9 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         saving = getattr(self, "_save_worker", None)
         if saving is not None:
             saving.wait()
+        finishing = getattr(self, "_save_finishing", None)
+        if finishing is not None:
+            finishing[0].wait()      # the file is made, whatever happens here
         assistant = getattr(self, "_assistant_panel", None)
         if assistant is not None:
             assistant.shutdown()
@@ -7268,26 +7300,42 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
                 for w in list(getattr(tools, attr, ()) or ()):
                     w.wait()
 
-    def _save_off_the_ui_thread(self, path: Path, version: str):
+    def _save_off_the_ui_thread(self, path: Path, version: str,
+                                background: bool = False):
         """Save, keeping the window alive: the whole save runs on a
         _SaveWorker while a local event loop keeps painting. Keyboard and
-        mouse are held until it ends (eventFilter), as AutoCAD holds them
+        mouse are held until it ends (_InputHold), as AutoCAD holds them
         while it saves -- nothing can edit, open or close the drawing
         halfway through, which is also what lets the worker read it.
-        Returns (engine, warnings)."""
-        from PySide6.QtCore import QEventLoop
-
+        Returns (engine, warnings) -- or, with ``background``, the worker,
+        still running, once it has read the drawing."""
+        self._settle_save()              # one at a time, in order
         self._store_views_for_save()     # opens where it was left (AutoCAD)
         document = self.document
-        worker = _SaveWorker(lambda: document.prepare_save(path, version)())
-        loop = QEventLoop()
-        worker.finished.connect(loop.quit)
-        self._save_worker = worker
+        worker = _SaveWorker(lambda: document.prepare_save(path, version))
         self.command_line.echo(tr("Saving {name}...", name=path.name))
         self._loading_begin(tr("Saving {name}...", name=path.name))
         if path.suffix.lower() == ".dwg":
             self._loading_phase(tr("Writing the DXF, converting with LibreDWG "
                                    "and checking the result..."))
+        self._hold_input_for(worker, start=True, until_read=background)
+        if background and worker.error is None:
+            return worker
+        worker.wait()
+        if worker.error is not None:
+            raise worker.error
+        return worker.result
+
+    def _hold_input_for(self, worker, start: bool = False,
+                        until_read: bool = False) -> None:
+        """Paint, and take no input, until ``worker`` ends (or has read)."""
+        from PySide6.QtCore import QEventLoop
+
+        loop = QEventLoop()
+        worker.finished.connect(loop.quit)
+        if until_read:
+            worker.read.connect(loop.quit)
+        self._save_worker = worker
         QApplication.setOverrideCursor(Qt.BusyCursor)
         # a modal window takes the focus off the windows it blocks and does
         # not hand it back: remember who typed, and give it back after
@@ -7295,10 +7343,12 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         hold = _InputHold(self)
         hold.show()
         try:
-            gc_guard.start(worker)
+            if start:
+                gc_guard.start(worker)
             if not worker.isFinished():
                 loop.exec()
-            worker.wait()
+            if not until_read:
+                worker.wait()
         finally:
             hold.close()
             if focused is not None and focused.isVisible():
@@ -7307,14 +7357,46 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
             QApplication.restoreOverrideCursor()
             self._save_worker = None
             self._loading_end()
+
+    def _settle_save(self) -> bool:
+        """Wait for the save going on behind, if any, and report it. False
+        if it failed: that drawing is unsaved again, and the user knows."""
+        if self._save_finishing is None:
+            return True
+        worker, _document, path, _replaced = self._save_finishing
+        if not worker.isFinished():
+            self._loading_begin(tr("Saving {name}...", name=path.name))
+            self._hold_input_for(worker)
+        return self._conclude_save()
+
+    def _conclude_save(self) -> bool:
+        """The save behind has ended (or _settle_save waited for it)."""
+        if self._save_finishing is None:
+            return True                       # already told
+        worker, document, path, replaced = self._save_finishing
+        self._save_finishing = None
+        worker.wait()
         if worker.error is not None:
-            raise worker.error
-        return worker.result
+            document.mark_dirty_no_revision()
+            self._refresh_file_tabs()
+            self._report_save_failed(path, worker.error)
+            return False
+        self._report_saved(document, path, *worker.result, replaced)
+        return True
+
+    def _on_save_finished(self) -> None:
+        if self._save_finishing is not None \
+                and self._save_finishing[0].isFinished() \
+                and self._save_worker is None:       # else someone waits for it
+            self._conclude_save()
 
     def _write_document(self, path: Path, version: str = "r2000",
-                        dxf_2000: bool | None = None) -> bool:
+                        dxf_2000: bool | None = None,
+                        background: bool = False) -> bool:
         """The shared tail of SAVE and SAVEAS: write, report, warn.
-        ``dxf_2000`` None keeps the drawing's format (SAVE)."""
+        ``dxf_2000`` None keeps the drawing's format (SAVE). With
+        ``background`` True means the drawing has been read: the file comes
+        later, and _conclude_save tells."""
         if self.document is None:
             return False
         reason = self.plugins.veto("save")
@@ -7323,45 +7405,74 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
             return False
         if self._save_worker is not None:
             return False           # one save at a time (input is held meanwhile)
+        self._settle_save()        # a failure is told, and this save retries it
         self._autosave_gate()      # never write while the .sv$ is being made
         replaced = path.exists()
-        previous = self.document.dxf_2000
+        document = self.document
+        previous = document.dxf_2000
         if dxf_2000 is not None:
-            self.document.dxf_2000 = dxf_2000
+            document.dxf_2000 = dxf_2000
         try:
-            engine, warnings = self._save_off_the_ui_thread(path, version)
+            result = self._save_off_the_ui_thread(path, version, background)
         except Exception as exc:
-            self.document.dxf_2000 = previous
-            from core.safe_save import FileInUse
-
-            if isinstance(exc, FileInUse):
-                text = tr("Cannot save {name}: the file is open in another "
-                          "program, or you may not write to it. Close it "
-                          "there and save again, or save with another name. "
-                          "The file on disk was not changed.", name=path.name)
-            else:
-                text = tr("Cannot save {name}: {error}", name=path.name,
-                          error=str(exc))
-            QMessageBox.warning(self, tr("Save Drawing"), text)
+            document.dxf_2000 = previous
+            self._report_save_failed(path, exc)
             return False
-        self.document.saved_to(path)
-        self._refresh_file_tabs()            # Save As names the tab too
+        document.saved_to(path)
+        if background:
+            # what is edited from here on is not in this save, and makes the
+            # drawing modified again by itself
+            self._refresh_file_tabs()
+            self._save_finishing = (result, document, path, replaced)
+            result.finished.connect(self._on_save_finished)
+            if result.isFinished():
+                self._on_save_finished()     # it ended before the connect
+            return True
+        self._report_saved(document, path, *result, replaced)
+        return True
+
+    def _report_save_failed(self, path: Path, exc: Exception) -> None:
+        from core.safe_save import FileInUse
+
+        if isinstance(exc, FileInUse):
+            text = tr("Cannot save {name}: the file is open in another "
+                      "program, or you may not write to it. Close it "
+                      "there and save again, or save with another name. "
+                      "The file on disk was not changed.", name=path.name)
+        else:
+            text = tr("Cannot save {name}: {error}", name=path.name,
+                      error=str(exc))
+        QMessageBox.warning(self, tr("Save Drawing"), text)
+
+    def _report_saved(self, document, path: Path, engine: str, warnings,
+                      replaced: bool) -> None:
+        """``document`` is on the disk; it may not be the one in view."""
+        from core import autosave
         from core import recent as recent_mod
 
+        self._refresh_file_tabs()            # Save As names the tab too
         recent_mod.add(path)
         self._refresh_recent_menu()
-        self.setWindowTitle(f"IngeCAD — {self.document.name}")
+        if document is self.document and self._block_session is None:
+            self.setWindowTitle(f"IngeCAD — {document.name}")
         if engine == "libredwg":
             # r2000 opens in every AutoCAD/BricsCAD since 2000. Paperspace
             # layout settings are simplified on the way out (older container).
             self.command_line.echo(
                 tr("Saved {name} (DWG r2000)", name=path.name))
-        elif self.document.dxf_2000:
+        elif document.dxf_2000:
             self.command_line.echo(
                 tr("Saved {name} (DXF {version})", name=path.name,
                    version="R2000"))
         else:
             self.command_line.echo(tr("Saved {name}", name=path.name))
+        # "It is reset and restarted by a manual QSAVE, SAVE, or SAVEAS"
+        # (SAVETIME) -- and what the drawing was rescued into is now moot.
+        # None was made since: _autosave_idle waits for this.
+        session = self._session_of(document)
+        if session is not None:
+            autosave.discard(*self._autosave_paths(session))
+        self._autosave_arm()
         # Verified save: the file is written either way, but if the DWG did not
         # check out, tell the user up front (non-blocking) and offer DXF, which
         # is always exact. Never leave a possibly-bad DWG shipped silently.
@@ -7382,11 +7493,6 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
                    "as DXF instead — DXF is always exact.",
                    name=path.name, detail=detail),
             )
-        # "It is reset and restarted by a manual QSAVE, SAVE, or SAVEAS"
-        # (SAVETIME) -- and what the drawing was rescued into is now moot.
-        self._autosave_discard()
-        self._autosave_arm()
-        return True
 
     def open_paths(self, paths) -> None:
         """Several drawings, each in a tab of its own, one after another --
