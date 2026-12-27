@@ -339,6 +339,7 @@ found.
 
 ```bash
 tools/libredwg-patches/build-vendor.sh   # once, for the converters
+native/build.sh                          # once, the compiled loops (needs Rust)
 packaging/build-appimage.sh              # -> dist/IngeCAD-<version>-x86_64.AppImage
 ```
 

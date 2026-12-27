@@ -14,6 +14,10 @@ venv/
 # Satellite binaries built/downloaded locally (LibreDWG, ODA)
 vendor/
 
+# The Rust library, built by native/build.sh
+/native/target/
+/native/bin/
+
 # Editors / OS
 .vscode/
 .idea/

@@ -90,6 +90,11 @@ jobs:
           ./vendor/libredwg/bin/dwg2dxf.exe --version
           ./vendor/libredwg/bin/dxf2dwg.exe --version
 
+      # Rust comes with the runner
+      - name: Build the native loops
+        shell: bash
+        run: native/build.sh
+
       # The suite that does not need a display, on Windows itself: paths,
       # encodings, the DWG bridge (with these converters), documents.
       - name: Headless tests on Windows
@@ -99,6 +104,7 @@ jobs:
         run: |
           python -m pytest -q -p no:cacheprovider \
             tests/test_windows_ready.py tests/test_dwg_bridge.py \
+            tests/test_native.py \
             tests/test_xrefs.py tests/test_units.py tests/test_layers.py \
             tests/test_editing.py tests/test_point_style.py
 

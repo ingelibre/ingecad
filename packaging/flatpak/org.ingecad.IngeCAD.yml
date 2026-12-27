@@ -6,6 +6,8 @@ app-id: org.ingecad.IngeCAD
 runtime: org.freedesktop.Platform
 runtime-version: '25.08'
 sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable   # native/, at build time only
 command: ingecad
 
 finish-args:
@@ -104,6 +106,9 @@ modules:
       # compiles and did it again at every start (a third of the start-up).
       # Unchecked, because OSTree resets the sources' dates.
       - ${FLATPAK_DEST}/python/bin/python3 -m compileall -q --invalidation-mode unchecked-hash ${FLATPAK_DEST}/ingecad
+      # The compiled loops: no crate, so nothing to download.
+      - PATH=$PATH:/usr/lib/sdk/rust-stable/bin CARGO_TARGET_DIR=$(pwd)/native-target native/build.sh
+      - install -Dm755 native/bin/libingecad_native.so ${FLATPAK_DEST}/ingecad/native/bin/libingecad_native.so
       # 3. Launcher + desktop integration
       - install -Dm755 packaging/flatpak/flatpak-launcher.sh ${FLATPAK_DEST}/bin/ingecad
       - install -Dm644 packaging/flatpak/${FLATPAK_ID}.desktop ${FLATPAK_DEST}/share/applications/${FLATPAK_ID}.desktop
@@ -163,6 +168,8 @@ modules:
           - .git
           - web
           - vendor
+          - native/target
+          - native/bin
           - capturas
           - packaging/flatpak/.staging
           - packaging/flatpak/.flatpak-builder

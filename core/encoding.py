@@ -96,21 +96,28 @@ def read_dxf(path: Path):
     blocks alike. ezdxf writes those but does not read them back, so what it
     would show (and compare names by) is the raw code. Later files are UTF-8
     and are read as they are, as is a file with no escape in it.
+
+    The tags are made by the native library when it is there (core.native),
+    by ezdxf otherwise, and for anything the library leaves to it.
     """
     import io
-    import mmap
 
     import ezdxf
+    from ezdxf.lldxf.validator import is_dxf_file
+
+    from core import native
 
     path = Path(path)
-    with open(path, "rb") as fh:
-        if fh.read(22).startswith(b"AutoCAD Binary DXF"):
+    data = path.read_bytes()
+    if data.startswith(b"AutoCAD Binary DXF") or not is_dxf_file(str(path)):
+        return ezdxf.readfile(path)          # or its error
+    info = ezdxf.filemanagement.dxf_file_info(path)
+    if info.version >= "AC1021" or b"\\U+" not in data:
+        doc = native.read_dxf(data, info.encoding)
+        if doc is None:
             return ezdxf.readfile(path)
-        with mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as view:
-            escaped = view.find(b"\\U+") >= 0
-    info = ezdxf.filemanagement.dxf_file_info(path) if escaped else None
-    if info is None or info.version >= "AC1021":
-        return ezdxf.readfile(path)
+        doc.filename = str(path)
+        return doc
 
     def one(match) -> str:
         code = int(match.group(1), 16)
@@ -121,7 +128,13 @@ def read_dxf(path: Path):
 
     with open(path, "rt", encoding=info.encoding,
               errors="surrogateescape") as fh:
-        doc = ezdxf.read(io.StringIO(_ESCAPE_RE.sub(one, fh.read())))
+        text = _ESCAPE_RE.sub(one, fh.read())
+    try:
+        doc = native.read_dxf(text.encode("utf-8"), "utf-8")
+    except UnicodeEncodeError:               # bytes the codepage does not have
+        doc = None
+    if doc is None:
+        doc = ezdxf.read(io.StringIO(text))
     doc.filename = str(path)
     return doc
 

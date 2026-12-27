@@ -127,6 +127,17 @@ def _self_check() -> int:
         if not ok:
             problems.append(label)
 
+    # The compiled loops are optional: without them all works, slower. The
+    # package builds demand them (packaging/ingecad.spec, the Flatpak).
+    from core import native
+
+    path = native.library_path()
+    state = ("ok" if native.library() is not None
+             else "not used" if path.is_file() else "none, Python does it all")
+    print(f"  {'native loops':<14}: {state}  {path}")
+    if path.is_file() and native.library() is None:
+        problems.append("native loops")
+
     # Languages are folders under i18n/, so a bundle that forgot to ship them
     # starts fine and is simply English-only -- exactly the kind of silent
     # packaging loss this self-check exists to name out loud.

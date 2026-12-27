@@ -31,6 +31,8 @@ jobs:
             libxcb-xkb1 libxcb-cursor0 gdb
       - name: Install dependencies
         run: pip install -r requirements.txt
+      - name: Build the native loops
+        run: native/build.sh
       - name: Run tests
         env:
           QT_QPA_PLATFORM: xcb

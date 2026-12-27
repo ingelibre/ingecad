@@ -49,6 +49,10 @@ jobs:
       - name: Build vendor/libredwg
         run: tools/libredwg-patches/build-vendor.sh
 
+      # Rust comes with the runner
+      - name: Build the native loops
+        run: native/build.sh
+
       # The same way tests.yml runs them: under Xvfb with the xcb platform.
       # The offscreen platform degrades QOpenGLWidget and was left behind
       # on 2026-08-23 for the tests workflow -- this step had stayed on it,
@@ -151,6 +155,10 @@ jobs:
 
       - name: Build vendor/libredwg
         run: tools/libredwg-patches/build-vendor.sh
+
+      # Rust comes with the runner
+      - name: Build the native loops
+        run: native/build.sh
 
       - name: Build the PyInstaller bundle
         run: |

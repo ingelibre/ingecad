@@ -43,6 +43,16 @@ for tool in ("dwg2dxf", "dxf2dwg"):
         )
     binaries.append((str(path), "vendor/libredwg/bin"))
 
+# The compiled loops (core/native.py). The program runs without them, so a
+# build that forgot them would only be slower and nobody would know why.
+library = ROOT / "native" / "bin" / ("ingecad_native.dll" if WINDOWS else "libingecad_native.so")
+if not library.is_file():
+    raise SystemExit(f"missing {library}\nBuild it first: native/build.sh")
+binaries.append((str(library), "native/bin"))
+if WINDOWS:
+    # it speaks to Python through the stable ABI's own DLL
+    binaries.append((str(Path(sys.base_prefix) / "python3.dll"), "."))
+
 # ezdxf finds these through its own registry rather than a plain import, so
 # PyInstaller's static analysis does not see them.
 hiddenimports = [
