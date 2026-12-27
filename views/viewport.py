@@ -354,14 +354,18 @@ class Viewport(QOpenGLWidget):
         self.update()
 
     # -- stamps (committed ghost geometry, zero re-tessellation) --------------
-    def add_stamp(self, key, scene: Scene, dx: float, dy: float) -> None:
+    def add_stamp(self, key, scene: Scene, dx: float, dy: float,
+                  angle: float = 0.0, factor: float = 1.0) -> None:
+        """Draw ``scene`` turned (degrees) and scaled about its own origin,
+        then shifted."""
+        place = (dx, dy, angle, factor)
         for group in self._stamps:
             if group["scene"] is scene:
-                group["offsets"][key] = (dx, dy)
+                group["offsets"][key] = place
                 self.update()
                 return
         self._stamps.append(
-            {"scene": scene, "bufs": None, "offsets": {key: (dx, dy)}})
+            {"scene": scene, "bufs": None, "offsets": {key: place}})
         self.update()
 
     def remove_stamp(self, key) -> bool:
@@ -1127,10 +1131,14 @@ class Viewport(QOpenGLWidget):
                         group["bufs"]["thick"] = self._make_thick_vao(
                             group["scene"].thick.data)
                 ox, oy = group["scene"].origin
-                for dx, dy in group["offsets"].values():
+                for dx, dy, angle, factor in group["offsets"].values():
+                    if angle == 0.0 and factor == 1.0:
+                        stamp_mvp = self._mvp(ox + dx, oy + dy, space=True)
+                    else:
+                        stamp_mvp = self._mvp_about(
+                            ox, oy, (ox, oy), angle, factor, dx, dy, space=True)
                     self._program.bind()
-                    self._program.setUniformValue(
-                        self._loc_mvp, self._mvp(ox + dx, oy + dy, space=True))
+                    self._program.setUniformValue(self._loc_mvp, stamp_mvp)
                     for name, mode in (("triangles", GL_TRIANGLES),
                                        ("lines", GL_LINES),
                                        ("points", GL_POINTS)):
@@ -1142,10 +1150,10 @@ class Viewport(QOpenGLWidget):
                         gl.glDrawArrays(mode, 0, count)
                         vao.release()
                     self._program.release()
-                    self._draw_thick(gl, self._mvp(ox + dx, oy + dy,
-                                                    space=True), None,
+                    self._draw_thick(gl, stamp_mvp, None,
                                      group["bufs"].get("thick"),
-                                     group["scene"].thick)
+                                     group["scene"].thick,
+                                     px_per_unit=self.view.scale * factor)
             self._program.release()
             if scissored:
                 gl.glDisable(GL_SCISSOR_TEST)

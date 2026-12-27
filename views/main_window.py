@@ -6381,7 +6381,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         self.command_line.echo(
             tr("Undo: {name}", name=command.name) if command else tr("Nothing to undo"))
         if command is not None:
-            self.tools.after_history_change(command)
+            self.tools.after_history_change(command, undone=True)
             self._sync_layout_tabs()
             # an undo is a change like any click: the layer control, the
             # Layers tab and the Properties tab hear it the same way
@@ -6407,7 +6407,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         self.command_line.echo(
             tr("Redo: {name}", name=command.name) if command else tr("Nothing to redo"))
         if command is not None:
-            self.tools.after_history_change(command)
+            self.tools.after_history_change(command, undone=False)
             self._sync_layout_tabs()
             self.tools.changed.emit()
 
@@ -7215,6 +7215,8 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         the app with a regen in flight was a guaranteed SIGABRT on exit.
         The results are not wanted any more, only the joins.
         """
+        if getattr(self, "tools", None) is not None:
+            self.tools.big_edits.forget()        # or it starts one more
         saving = getattr(self, "_save_worker", None)
         if saving is not None:
             saving.wait()

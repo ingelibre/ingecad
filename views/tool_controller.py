@@ -469,6 +469,9 @@ class ToolController(QObject):
         # Stamped commits (big MOVE/COPY/PASTE): id(command) -> record.
         self._stamp_records: dict = {}
         self._pending_stamps: list = []   # record keys awaiting ghost scene
+        from views.big_edits import BigEdits
+
+        self.big_edits = BigEdits(self)
         #: The menu macro answering the running command's prompts.
         self.macro = None
         # Per-frame caches keyed on (index.version, selection).
@@ -534,6 +537,7 @@ class ToolController(QObject):
         self._ghost_wanted = None
         self._stamp_records = {}
         self._pending_stamps = []
+        self.big_edits.forget()
         self._highlight_cache = None
         self._grips_cache = None
         self.window.viewport.clear_stamps()
@@ -568,11 +572,15 @@ class ToolController(QObject):
         self._warmers.add(warmer)
         gc_guard.start(warmer)
 
+    def _warming(self) -> bool:
+        """A warmer is at work, or about to be."""
+        return bool(self._warmers) or self.big_edits.warming_soon()
+
     def caches_warming(self) -> bool:
         """A warmer is still building the snap cache the cursor would need,
         the one in hand is not built yet, and the drawing is big enough for
         building it here to be felt (a small one builds in milliseconds)."""
-        return (bool(self._warmers) and self._big_space()
+        return (self._warming() and self._big_space()
                 and (self.snap_engine is None or self.snap_engine._dirty))
 
     def _big_space(self) -> bool:
@@ -1838,6 +1846,24 @@ class ToolController(QObject):
             return None
         return offset, ghost
 
+    def _ghost_ready(self, command) -> bool:
+        """The drag's own picture is there to be stamped."""
+        entities = getattr(command, "sources", None) \
+            or getattr(command, "entities", None) or []
+        stamp = self._stamp_setup(command, entities)
+        return (stamp is not None and self._ghost_cache is not None
+                and self._ghost_cache[0] is stamp[1])
+
+    @staticmethod
+    def _modified(command) -> list:
+        """The objects a command changed in place or put in others' stead."""
+        if isinstance(command, actions.EraseCommand):
+            return []
+        out = []
+        for attr in ("entities", "targets", "new_entities"):
+            out.extend(getattr(command, attr, None) or [])
+        return out
+
     def _commit_stamp(self, command, stamp, hidden) -> None:
         (dx, dy), ghost_ents = stamp
         key = id(command)
@@ -1896,7 +1922,8 @@ class ToolController(QObject):
                 self._pending_stamps.remove(key)
             del self._stamp_records[key]
             cmd = rec["command"]
-            ents = (getattr(cmd, "entities", None) if rec["hidden"]
+            ents = (getattr(cmd, "entities", None)
+                    if rec["hidden"] or rec.get("erase")
                     else getattr(cmd, "copies", None)) or []
             self._pending_render.extend(
                 e for e in ents
@@ -1998,6 +2025,8 @@ class ToolController(QObject):
         if isinstance(command, actions.AddDimensionCommand) \
                 and command.dimlfac is None and command.dimlfac_resolver is None:
             command.dimlfac_resolver = self.trans_spatial_factor
+        plan = None if touched_viewport or self._ghost_ready(command) \
+            else self.big_edits.before(command)
         self.window.history.execute(command)
         skipped = getattr(command, "skipped", None)
         if skipped:
@@ -2018,7 +2047,21 @@ class ToolController(QObject):
         if invalidate is not None:
             invalidate()
         added = self._added_entities(command)
-        if added is not None:
+        regen = getattr(command, "needs_regen", False) or touched_viewport
+        redraw_all = False
+        if plan is None and not regen:
+            # Thousands of objects no stamp can show (MIRROR, a new colour):
+            # drawing them one by one here froze the window for seconds. The
+            # picture stays as it was until the background regen lands.
+            result = added if added is not None else self._modified(command)
+            redraw_all = (self.big_edits.is_big(result)
+                          and self._stamp_setup(command, result) is None)
+        if plan is not None:
+            pass                          # the caches too: big_edits.show
+        elif redraw_all:
+            if not _look_only(command):
+                self.big_edits._rebuild_caches()
+        elif added is not None:
             # Appending beats invalidating: a full cache rebuild walks the
             # whole modelspace in Python on the NEXT mouse move — that walk
             # was the per-click lag while drawing on a large file.
@@ -2044,11 +2087,15 @@ class ToolController(QObject):
                 h for h in self.selection
                 if (e := self.index.entity(h)) is not None and e.is_alive
             }
-        if (getattr(command, "needs_regen", False)
-                or touched_viewport):
+        if regen:
             # A viewport's content is the model re-projected: the overlay
             # cannot show that, so only a regen is right.
             self.window.regen_in_memory()
+        elif plan is not None:
+            self.big_edits.show(command, plan)
+        elif redraw_all:
+            self._refresh_overlay()
+            self.window.regen_in_background()
         elif added is not None:
             # Additive: show through the overlay, no hide, no urgent regen —
             # paste used to schedule a full regen whose GIL-heavy rebuild
@@ -2213,7 +2260,7 @@ class ToolController(QObject):
             self.index.invalidate()
         self._model_snap_engine = None
 
-    def after_history_change(self, command=None) -> None:
+    def after_history_change(self, command=None, undone=None) -> None:
         """Called by U/REDO with the command that crossed the boundary.
 
         Instant feedback, no deferred-regen blank: stale base-scene copies of
@@ -2233,6 +2280,14 @@ class ToolController(QObject):
             self.window.regen_in_memory()
             return
         rec = self._stamp_records.get(id(command))
+        if rec is not None and rec.get("erase"):
+            # an undone ERASE shown by its stamp, and redone
+            self.window.viewport.remove_stamp(id(command))
+            del self._stamp_records[id(command)]
+            rec = None
+        if rec is None and self.big_edits.history(command, undone):
+            self.changed.emit()
+            return
         if rec is not None:
             self._history_toggle_stamp(command, rec)
             return
@@ -2343,13 +2398,14 @@ class ToolController(QObject):
             self._pending_stamps.remove(key)
             was_on = True
         dx, dy = rec["dx"], rec["dy"]
+        moved = rec["shown"] if rec.get("shift", True) else []
         if was_on:                       # UNDO
             if rec["hidden"]:            # MOVE: base copies are valid again
                 vp.unhide_handles(rec["hidden"])
                 if self.index is not None:
-                    self.index.translate_handles(rec["hidden"], -dx, -dy)
+                    self.index.translate_handles(moved, -dx, -dy)
                 if self.snap_engine is not None:
-                    self.snap_engine.translate_handles(rec["hidden"], -dx, -dy)
+                    self.snap_engine.translate_handles(moved, -dx, -dy)
             else:                        # PASTE/COPY: the copies are gone
                 dead = list(getattr(command, "removed_handles", None) or [])
                 if self.index is not None:
@@ -2360,9 +2416,9 @@ class ToolController(QObject):
             if rec["hidden"]:
                 vp.hide_handles(rec["hidden"])
                 if self.index is not None:
-                    self.index.translate_handles(rec["hidden"], dx, dy)
+                    self.index.translate_handles(moved, dx, dy)
                 if self.snap_engine is not None:
-                    self.snap_engine.translate_handles(rec["hidden"], dx, dy)
+                    self.snap_engine.translate_handles(moved, dx, dy)
             else:
                 copies = list(getattr(command, "copies", None) or [])
                 if self.snap_engine is not None:
@@ -2374,9 +2430,11 @@ class ToolController(QObject):
                     and self._ghost_cache[0] is rec["ents"]):
                 rec["scene"] = self._ghost_cache[1]
             if rec["scene"] is not None:
-                vp.add_stamp(key, rec["scene"], dx, dy)
+                vp.add_stamp(key, rec["scene"], dx, dy,
+                             rec.get("angle", 0.0), rec.get("factor", 1.0))
             else:
                 self._pending_stamps.append(key)
+        self.big_edits.flip(command, rec, was_on)
         self._merge_timer.start()
         self.changed.emit()
 
@@ -2978,6 +3036,12 @@ class ToolController(QObject):
         """Cached ghost scene, or None while a worker tessellates it."""
         if self._ghost_cache is not None and self._ghost_cache[0] is ents:
             return self._ghost_cache[1]
+        cut = self.big_edits.part(ents)
+        if cut is not None and not cut[1]:
+            # what is dragged is on screen: its picture needs no worker
+            self._ghost_cache = (ents, cut[0])
+            self._ghost_wanted = ents
+            return cut[0]
         if self._ghost_wanted is not ents:
             self._ghost_wanted = ents
             worker = _GhostWorker(self.window.document, ents, self._flatten,
@@ -3233,7 +3297,7 @@ class ToolController(QObject):
                 continue
             scale = layout_ops.viewport_scale(vp) or 1.0
             engine = self._model_snap_engine
-            if engine is None and self._warmers and self._space_weight(
+            if engine is None and self._warming() and self._space_weight(
                     self.window.document,
                     self.window.document.doc.modelspace()) > WARM_GUARD:
                 return None         # the warmer is building it (see on_hover)
@@ -4563,7 +4627,7 @@ class ToolController(QObject):
         cached = self._highlight_cache
         if cached is not None and cached[0] == key:
             return cached[1]
-        if self.index._dirty and self._warmers and self._big_space():
+        if self.index._dirty and self._warming() and self._big_space():
             # a warmer is rebuilding the index in the background: building it
             # here too froze the window for seconds on a big selection. Keep
             # the last highlight (or none) until the warm index lands.

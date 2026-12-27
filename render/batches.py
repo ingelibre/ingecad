@@ -174,6 +174,49 @@ def _empty_batch(dtype=VERTEX_DTYPE) -> Batch:
     return Batch(np.empty(0, dtype=dtype), [])
 
 
+def part_of(scene: "Scene", handles) -> "Optional[Scene]":
+    """The picture of ``handles`` alone, cut out of a packed scene: what
+    tessellating them again would give, without doing it. None if the scene
+    shows none of them. For drawing whole (no culling data, no owners);
+    raster images stay behind."""
+    runs: dict[str, list] = {}
+    for handle in handles:
+        for name, first, count in scene.handle_ranges.get(handle, ()):
+            runs.setdefault(name, []).append((first, count))
+    if not runs:
+        return None
+    parts, corners = {}, []
+    for name in ("lines", "thick", "triangles", "points"):
+        batch = getattr(scene, name)
+        if name not in runs:
+            parts[name] = _empty_batch(batch.data.dtype)
+            continue
+        run = np.array(sorted(runs[name]), dtype=np.int64)      # drawing order
+        firsts, counts = run[:, 0], run[:, 1]
+        starts = np.concatenate(([0], np.cumsum(counts)))
+        total = int(starts[-1])
+        data = batch.data[np.repeat(firsts - starts[:-1], counts)
+                          + np.arange(total)]
+        corners.append(data["pos"].min(axis=0))
+        corners.append(data["pos"].max(axis=0))
+        # one draw per lineweight run; a run of an owner may cross cells of
+        # the grid, never a bucket, so its first vertex names its weight
+        own = np.searchsorted(batch.firsts, firsts, side="right") - 1
+        weights = np.array([r.lineweight for r in batch.ranges])[own]
+        new = np.concatenate(([True], weights[1:] != weights[:-1]))
+        begin = np.flatnonzero(new)
+        end = np.concatenate((begin[1:], [len(run)]))
+        parts[name] = Batch(data, [
+            DrawRange("", int(starts[b]), int(starts[e] - starts[b]),
+                      float(weights[b])) for b, e in zip(begin, end)])
+    ox, oy = scene.origin
+    low, high = np.min(corners, axis=0), np.max(corners, axis=0)
+    return Scene(origin=scene.origin,
+                 extents=(ox + float(low[0]), oy + float(low[1]),
+                          ox + float(high[0]), oy + float(high[1])),
+                 flatten=scene.flatten, **parts)
+
+
 @dataclass
 class SceneImage:
     """One raster IMAGE: a textured quad, positioned like everything else

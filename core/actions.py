@@ -14,6 +14,7 @@ submitted line goes to its callback instead of starting a new command.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
@@ -958,6 +959,10 @@ class TransformCommand(Command):
         self._before: list = []
 
     def do(self, document) -> None:
+        with _dim_blocks_in_one_pass(document):
+            self._do(document)
+
+    def _do(self, document) -> None:
         from core import mirrtext
 
         readable = self.upright and mirrtext.keeps_text_readable(document)
@@ -990,17 +995,11 @@ class TransformCommand(Command):
         document.dirty = True
 
     def undo(self, document) -> None:
-        global _ORPHAN_BLOCKS
         restored = set()
-        _ORPHAN_BLOCKS = set()
-        try:
+        with _dim_blocks_in_one_pass(document):
             for e, before in self._before:
                 _restore_entity(e, before)
                 restored.add(id(e))
-            orphans = _ORPHAN_BLOCKS
-        finally:
-            _ORPHAN_BLOCKS = None
-        drop_unreferenced_dim_blocks(document.doc, orphans)
         self._before = []
         inverse = self.matrix.copy()
         inverse.inverse()
@@ -1079,6 +1078,10 @@ class CopyEntitiesCommand(Command):
         self.copies = []
 
     def do(self, document) -> None:
+        with _dim_blocks_in_one_pass(document):
+            self._do(document)
+
+    def _do(self, document) -> None:
         from core import mirrtext
 
         readable = self.upright and mirrtext.keeps_text_readable(document)
@@ -2230,6 +2233,9 @@ class DimTextWithLineCommand(Command):
 
 
 def _drop_dim_block(document, name) -> None:
+    if name and _ORPHAN_BLOCKS is not None:
+        _ORPHAN_BLOCKS.add(name)             # checked once, by the caller
+        return
     if name and name in document.doc.blocks \
             and not _dim_block_shared(document, name):
         try:
@@ -3142,10 +3148,24 @@ def snapshot_entity(entity):
     return snap
 
 
-#: While a command restores many dimensions, the blocks they let go of are
-#: gathered here and checked in one pass (see TransformCommand.undo): one
-#: pass per dimension made undoing ROTATE over a plan quadratic.
+#: While a command redraws or restores many dimensions, the blocks they let
+#: go of are gathered here and checked in one pass: one pass per dimension
+#: made ROTATE over a plan quadratic, and its undo.
 _ORPHAN_BLOCKS: set | None = None
+
+
+@contextmanager
+def _dim_blocks_in_one_pass(document):
+    global _ORPHAN_BLOCKS
+    if _ORPHAN_BLOCKS is not None:           # inside another one
+        yield
+        return
+    _ORPHAN_BLOCKS = set()
+    try:
+        yield
+    finally:
+        orphans, _ORPHAN_BLOCKS = _ORPHAN_BLOCKS, None
+        drop_unreferenced_dim_blocks(document.doc, orphans)
 
 
 def _restore_dimension_block(entity, snapshot) -> None:

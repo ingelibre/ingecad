@@ -16,6 +16,12 @@
   made of large blocks takes 0.5 s at that step instead of 1.3, and 0.65 s
   instead of 4.2 where a single process does the work, as on Windows. What
   is drawn is the same to the last decimal.
+- **Editing a whole drawing shows at once**: moving, rotating, scaling, copying
+  or erasing thousands of objects, and undoing or redoing it, shows the result
+  in the time it takes to change the drawing. Rotating an 8 000-object plan
+  froze the window for 9 seconds and now takes 0.6; undoing an ERASE goes from
+  1.8 s to 0.1; and a MOVE typed with coordinates no longer leaves the canvas
+  empty for a few seconds.
 - **A faster Flatpak**: it brings its own optimised Python, and its files come
   compiled instead of being compiled again at every start. The window is up
   in a little over half the time, and a big drawing opens about a quarter
