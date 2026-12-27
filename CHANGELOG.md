@@ -7,6 +7,12 @@
   One double-clicked with IngeCAD closed is converted while the window comes up.
   And the file is now read by a small library written in Rust, four times as
   fast at that step; whatever it does not recognise goes the way it always did.
+- **Drawings are prepared for the screen sooner**: hatch patterns are
+  computed by the same Rust library, ten times as fast, and a block's plain
+  lines are no longer copied one by one before being drawn. A 5 MB site plan
+  made of large blocks takes 0.5 s at that step instead of 1.3, and 0.65 s
+  instead of 4.2 where a single process does the work, as on Windows. What
+  is drawn is the same to the last decimal.
 - **A faster Flatpak**: it brings its own optimised Python, and its files come
   compiled instead of being compiled again at every start. The window is up
   in a little over half the time, and a big drawing opens about a quarter

@@ -159,6 +159,8 @@ def _fork_and_merge(make_frontend, model, min_cost, processes, plan,
     shares = split(costs, processes * per_worker)
     if len(shares) < 2:
         return None
+    cost_of = dict(costs)
+    weights = [sum(cost_of[h] for h in share) for share in shares]
     # the jobs stay here, inherited by the fork; only their NUMBER travels to
     # a worker -- a job holding the layout pickled the whole drawing, 0.65 s
     # per job, and the worker drew a copy instead of what it inherited
@@ -197,8 +199,12 @@ def _fork_and_merge(make_frontend, model, min_cost, processes, plan,
             try:
                 _spawn_gently(pool)
                 # the children fork on the first submit, inside this filter
-                parts = list(pool.map(_run_share, range(len(jobs)),
-                                      timeout=TIMEOUT_S))
+                # the longest first: one of them left for last was what
+                # every other worker waited for
+                order = sorted(range(len(jobs)), key=lambda n: -weights[n])
+                done = dict(zip(order, pool.map(_run_share, order,
+                                                timeout=TIMEOUT_S)))
+                parts = [done[n] for n in range(len(jobs))]
             finally:
                 for process in list(getattr(pool, "_processes", {}).values()):
                     process.kill()    # a stuck child must not outlive the regen

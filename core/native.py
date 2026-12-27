@@ -25,7 +25,7 @@ from core import paths
 logger = logging.getLogger("ingecad")
 
 #: What the functions below expect; `ingecad_native_abi` in native/src/lib.rs.
-ABI = 1
+ABI = 2
 
 _UNTRIED = object()
 _library = _UNTRIED
@@ -62,6 +62,17 @@ def _load() -> Optional[ctypes.PyDLL]:
         found.ingecad_load_tags.argtypes = [
             ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p,
             ctypes.py_object, ctypes.py_object]
+        # numbers in, numbers out: the same file, called with the GIL released
+        numbers = ctypes.CDLL(str(path))
+        doubles, size = ctypes.POINTER(ctypes.c_double), ctypes.c_size_t
+        numbers.ingecad_hatch_dashes.restype = ctypes.c_int
+        numbers.ingecad_hatch_dashes.argtypes = [
+            ctypes.c_void_p, ctypes.c_void_p, size, ctypes.c_char_p, size,
+            ctypes.c_void_p, size, ctypes.c_double,
+            ctypes.POINTER(doubles), ctypes.POINTER(size)]
+        numbers.ingecad_free.restype = None
+        numbers.ingecad_free.argtypes = [doubles, size]
+        found.numbers = numbers
     except (OSError, AttributeError) as exc:
         logger.warning("native library not usable: %s", exc)
         return None
@@ -123,3 +134,59 @@ def read_dxf(data: bytes, encoding: str):
 
     _teach_loader()
     return Drawing.from_tags(_Grouped(groups))
+
+
+class HatchBoundary:
+    """The boundary paths of a hatch, laid out once for all its line
+    families. Built from the paths ``hatching.hatch_paths`` takes."""
+
+    def __init__(self, paths) -> None:
+        from array import array
+
+        from ezdxf.math import Bezier4P
+        from ezdxf.render.hatching import _path_elements
+
+        kinds, coords = bytearray(), array("d")
+        for path in paths:
+            for element in _path_elements(path):
+                curve = isinstance(element, Bezier4P)
+                kinds.append(4 if curve else 2)
+                for p in (element.control_points if curve else element):
+                    coords.append(p.x)
+                    coords.append(p.y)
+        self.kinds, self.coords = bytes(kinds), coords
+
+
+def hatch_dashes(baseline, boundary: HatchBoundary, seconds: float):
+    """Every dash of a ``HatchBaseLine`` inside the boundary, as an (n, 4)
+    array of x0 y0 x1 y1, and whether ``seconds`` ran out before the end;
+    or None: what ``hatch_paths`` and ``PatternRenderer.render`` yield."""
+    found = library()
+    if found is None:
+        return None
+    import math
+    from array import array
+
+    import numpy as np
+
+    pattern = array("d", baseline.line_pattern)
+    line = array("d", (
+        *baseline.origin, *baseline.direction, *baseline.offset,
+        baseline.normal_distance, math.fsum([abs(e) for e in pattern])))
+    out, count = ctypes.POINTER(ctypes.c_double)(), ctypes.c_size_t()
+
+    def at(numbers):
+        return numbers.buffer_info()[0]
+
+    state = found.numbers.ingecad_hatch_dashes(
+        at(line), at(pattern), len(pattern), boundary.kinds, len(boundary.kinds),
+        at(boundary.coords), len(boundary.coords), max(0.0, seconds),
+        ctypes.byref(out), ctypes.byref(count))
+    if state not in (0, 1):
+        return None
+    try:
+        dashes = (np.ctypeslib.as_array(out, (count.value,)).reshape(-1, 4).copy()
+                  if count.value else np.empty((0, 4)))
+    finally:
+        found.numbers.ingecad_free(out, count)
+    return dashes, state == 1

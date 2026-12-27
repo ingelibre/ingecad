@@ -3,6 +3,7 @@
 //! IngeCAD's native loops. Python owns the behaviour: each function here has
 //! a Python twin that gives the same result, and gives the work back to it
 //! (returns False) on anything out of the ordinary.
+mod hatch;
 mod py;
 mod tags;
 
@@ -10,5 +11,5 @@ mod tags;
 /// uses no other number.
 #[no_mangle]
 pub extern "C" fn ingecad_native_abi() -> i32 {
-    1
+    2
 }

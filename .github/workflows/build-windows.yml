@@ -105,6 +105,7 @@ jobs:
           python -m pytest -q -p no:cacheprovider \
             tests/test_windows_ready.py tests/test_dwg_bridge.py \
             tests/test_native.py \
+            tests/test_hatch_and_block_speed.py \
             tests/test_xrefs.py tests/test_units.py tests/test_layers.py \
             tests/test_editing.py tests/test_point_style.py
 

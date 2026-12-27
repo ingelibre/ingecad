@@ -24,6 +24,7 @@ from ezdxf.addons.drawing import Frontend, RenderContext
 from ezdxf.addons.drawing.backend import Backend, BkPath2d, BkPoints2d
 from ezdxf.addons.drawing.config import Configuration
 from ezdxf.addons.drawing.properties import BackendProperties
+from ezdxf.entities import Line, LWPolyline
 from ezdxf.math import Vec2
 from ezdxf.math.triangulation import mapbox_earcut_2d
 
@@ -195,6 +196,19 @@ class VertexBackend(Backend):
                 continue
             b.lines.extend((start.x, start.y, end.x, end.y))
             b.lines_owner.append(self._handle)
+
+    def draw_dashes(self, dashes: np.ndarray, properties: BackendProperties) -> None:
+        """``draw_solid_lines`` for an (n, 4) array of x0 y0 x1 y1."""
+        b = self._bucket(properties)
+        if b.lineweight <= THIN_MAX_MM:
+            dots = (dashes[:, 0] == dashes[:, 2]) & (dashes[:, 1] == dashes[:, 3])
+            if dots.any():
+                at = dashes[dots, :2]
+                b.points.extend(at.ravel().tolist())
+                b.points_owner.extend([self._handle] * len(at))
+                dashes = dashes[~dots]
+        b.lines.extend(dashes.ravel().tolist())
+        b.lines_owner.extend([self._handle] * len(dashes))
 
     def _dot(self, b: Bucket, at: Vec2) -> None:
         """The 0.0 dash of a linetype -- DASHDOT's, CENTER's, PHANTOM's dot
@@ -737,6 +751,128 @@ def viewport_ltscale_factor(vp) -> float:
     return scale if paper_units else scale * scale
 
 
+class _PlainStrokes:
+    """A block's entities for ezdxf to explode, short of the continuous
+    lines and straight polylines: those are drawn here, in their turn,
+    straight from their stored points.
+
+    ezdxf copies each entity of a block, transforms the copy and draws it;
+    of a survey plan's block with 21 600 lines that was most of the time,
+    and a block is the one thing the workers cannot share out. The
+    coordinates come from the same products and sums, so they are the same
+    to the last bit. Anything else -- a width, an arc, a dashed linetype, a
+    mirrored or tilted placement -- is ezdxf's, as before.
+    """
+
+    @classmethod
+    def of(cls, frontend, insert):
+        """For ``insert``, or None when all of it has to go ezdxf's way."""
+        pipeline = frontend.pipeline
+        backend = pipeline.backend
+        # a subclass may draw its own way; a later override may look at more
+        # than the attributes a stroke is grouped by here
+        if (type(backend) is not VertexBackend or backend._kind
+                or pipeline.clipping_portal.is_active
+                or frontend._property_override_functions
+                != [frontend.override_properties, frontend._attmode_override]
+                or type(frontend).override_properties
+                is not Frontend.override_properties):
+            return None
+        block = insert.block()
+        if block is None:
+            return None
+        m = list(insert.matrix44())
+        if (min(m[0], m[5], m[10]) <= 0.0 or m[15] != 1.0
+                or any(m[i] for i in (1, 2, 3, 4, 6, 7, 8, 9, 11))
+                or not all(map(math.isfinite, m))):
+            return None
+        self = cls()
+        self._frontend, self._backend, self._block = frontend, backend, block
+        self._place = m[0], m[12], m[5], m[13]
+        self._buckets = {}
+        # Insert.matrix44 asks for the base point
+        self.block = block.block
+        return self
+
+    def __iter__(self):
+        for entity in self._block:
+            kind = type(entity)
+            if kind is Line:
+                if not self._line(entity):
+                    yield entity
+            elif kind is not LWPolyline or not self._polyline(entity):
+                yield entity
+
+    def _bucket(self, entity):
+        """Where the entity's strokes go; None: nowhere, it is not shown;
+        False: it is not for here."""
+        d = vars(entity.dxf)
+        look = (d.get("layer"), d.get("color"), d.get("true_color"),
+                d.get("transparency"), d.get("linetype"), d.get("lineweight"),
+                d.get("invisible"))
+        found = self._buckets.get(look, _UNSEEN)
+        if found is _UNSEEN:
+            frontend = self._frontend
+            properties = frontend.ctx.resolve_all(entity)
+            if not properties.is_visible:
+                found = None
+            elif len(properties.linetype_pattern) >= 2:
+                found = False
+            else:
+                found = frontend.pipeline.get_backend_properties(properties)
+            self._buckets[look] = found
+        return found
+
+    def _line(self, entity) -> bool:
+        d = vars(entity.dxf)
+        start, end = d.get("start"), d.get("end")
+        if start is None or end is None or entity.proxy_graphic:
+            return False
+        properties = self._bucket(entity)
+        if not properties:
+            return properties is None
+        b = self._backend._bucket(properties)
+        sx, dx, sy, dy = self._place
+        x0, y0 = start.x * sx + dx, start.y * sy + dy
+        x1, y1 = end.x * sx + dx, end.y * sy + dy
+        if x0 == x1 and y0 == y1 and b.lineweight <= THIN_MAX_MM:
+            self._backend._dot(b, Vec2(x0, y0))
+        else:
+            b.lines.extend((x0, y0, x1, y1))
+            b.lines_owner.append(self._backend._handle)
+        return True
+
+    def _polyline(self, entity) -> bool:
+        d = vars(entity.dxf)
+        rows = entity.lwpoints.values.tolist()     # x, y, widths, bulge
+        extrusion = d.get("extrusion")
+        if (entity.proxy_graphic or d.get("const_width")
+                or any(r[2] or r[3] or r[4] for r in rows)
+                or (extrusion is not None and tuple(extrusion) != (0.0, 0.0, 1.0))):
+            return False
+        properties = self._bucket(entity)
+        if not properties:
+            return properties is None
+        if len(rows) < 2:
+            return True                       # a single point draws nothing
+        sx, dx, sy, dy = self._place
+        xs = [r[0] * sx + dx for r in rows]
+        ys = [r[1] * sy + dy for r in rows]
+        x0, y0, x1, y1 = xs[0], ys[0], xs[-1], ys[-1]
+        if entity.closed and not (                 # ezdxf's test, to the letter
+                abs(x1 - x0) <= 1e-10 * max(abs(x0), abs(x1))
+                and abs(y1 - y0) <= 1e-10 * max(abs(y0), abs(y1))):
+            xs.append(x0)
+            ys.append(y0)
+        b = self._backend._bucket(properties)
+        lines = [0.0] * (4 * (len(xs) - 1))
+        lines[0::4], lines[1::4] = xs[:-1], ys[:-1]
+        lines[2::4], lines[3::4] = xs[1:], ys[1:]
+        b.lines.extend(lines)
+        b.lines_owner.extend([self._backend._handle] * (len(xs) - 1))
+        return True
+
+
 class TolerantFrontend(Frontend):
     """Frontend that survives malformed entities.
 
@@ -762,6 +898,65 @@ class TolerantFrontend(Frontend):
         # Invisible ones too; ezdxf alone only knows the entity's own flag.
         self._attmode = 1
         self.push_property_override_function(self._attmode_override)
+
+    def draw_hatch_pattern(self, polygon, paths, properties) -> None:
+        """ezdxf's, with the dashes computed by the native library when it
+        is there (core.native): a third of a full regen on a plan with
+        patterns. A line family the library leaves alone goes ezdxf's way."""
+        from core import native
+
+        if native.library() is None:
+            return super().draw_hatch_pattern(polygon, paths, properties)
+        if polygon.pattern is None or len(polygon.pattern.lines) == 0:
+            return
+        import time
+
+        from ezdxf.render import hatching
+
+        ocs = polygon.ocs()
+        elevation = polygon.dxf.elevation.z
+        properties.linetype_pattern = tuple()
+        began, limit = time.perf_counter(), self.config.hatching_timeout
+        late = False
+
+        def timeout() -> bool:
+            nonlocal late
+            late = late or time.perf_counter() - began > limit
+            return late
+
+        # all of them first: one too dense is a solid fill, nothing drawn yet
+        baselines = list(hatching.pattern_baselines(
+            polygon, min_hatch_line_distance=self.config.min_hatch_line_distance,
+            jiggle_origin=True))
+        boundary = native.HatchBoundary(paths)
+        parts = []
+        for baseline in baselines:
+            if timeout():
+                break
+            found = native.hatch_dashes(
+                baseline, boundary, limit - (time.perf_counter() - began))
+            if found is None:
+                rows = [(s.x, s.y, e.x, e.y)
+                        for line in hatching.hatch_paths(baseline, paths, timeout)
+                        for s, e in baseline.pattern_renderer(line.distance).render(
+                            line.start, line.end)]
+                parts.append(np.array(rows, dtype=np.float64).reshape(-1, 4))
+            else:
+                parts.append(found[0])
+                late = late or found[1]
+        if late:
+            logger.warning("hatching timeout of %ss reached for %s", limit, polygon)
+        dashes = np.concatenate(parts) if parts else np.empty((0, 4))
+        pipeline = self.pipeline
+        if (ocs.transform or pipeline.clipping_portal.is_active
+                or not isinstance(pipeline.backend, VertexBackend)):
+            lines = [(Vec2(x0, y0), Vec2(x1, y1)) for x0, y0, x1, y1 in dashes.tolist()]
+            if ocs.transform:
+                lines = [(ocs.to_wcs((s.x, s.y, elevation)),
+                          ocs.to_wcs((e.x, e.y, elevation))) for s, e in lines]
+            pipeline.draw_solid_lines(lines, properties)
+        elif len(dashes):
+            pipeline.backend.draw_dashes(dashes, pipeline.get_backend_properties(properties))
 
     def _attmode_override(self, entity, properties) -> None:
         if entity.dxftype() in ("ATTRIB", "ATTDEF"):
@@ -1174,6 +1369,11 @@ class TolerantFrontend(Frontend):
         saved = backend.begin_capture()
         self.ctx.push_state(properties)
         try:
+            strokes = _PlainStrokes.of(self, proto)
+            if strokes is not None:
+                # instead of the block itself, what is left of it when its
+                # plain lines have drawn themselves
+                proto.block = lambda: strokes
             self.draw_entities(
                 proto.virtual_entities(skipped_entity_callback=self.skip_entity))
         except Exception as exc:              # noqa: BLE001 - draw it the usual way
