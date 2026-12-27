@@ -18,6 +18,7 @@ import atexit
 import shutil
 import subprocess
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Optional
 
@@ -483,7 +484,8 @@ def _modelspace_count(dxf_path: Path) -> int:
 _UNREADABLE = "could not re-open the saved DWG to verify it"
 
 
-def verify_dwg(source_dxf: Path, dwg_path: Path, stderr: str = "") -> list[str]:
+def verify_dwg(source_dxf: Path, dwg_path: Path, stderr: str = "",
+               count=None) -> list[str]:
     """Check a just-written DWG and return human-readable warnings (empty = OK).
 
     Two cheap checks that need no proprietary tool:
@@ -493,6 +495,7 @@ def verify_dwg(source_dxf: Path, dwg_path: Path, stderr: str = "") -> list[str]:
     This is a safety net, not a guarantee: a bug LibreDWG both writes AND
     reads the same wrong way (a "mirror" bug a strict parser would still
     reject) can slip through. The developer bench (ODA/BricsCAD) covers those.
+    ``count()`` gives the source's count, if someone else is taking it.
     """
     from core.i18n import tr
 
@@ -503,7 +506,7 @@ def verify_dwg(source_dxf: Path, dwg_path: Path, stderr: str = "") -> list[str]:
             tr("the DWG writer reported internal errors while packing the "
                "file: {detail}", detail=_error_detail(errors)))
     try:
-        n_src = _modelspace_count(source_dxf)
+        n_src = count() if count is not None else _modelspace_count(source_dxf)
         back_dxf = _convert_dwg(dwg_path)     # counted raw: no ezdxf fix-ups
         try:
             n_back = _modelspace_count(back_dxf)
@@ -552,9 +555,13 @@ def write_dwg(dxf_path: Path, dwg_path: Path, version: str = "r2000") -> list[st
     from core.safe_save import replacing
 
     dwg_path = Path(dwg_path)
-    with replacing(dwg_path) as staged:
+    # the source's objects are counted while the converter, a process of its
+    # own, reads the same file
+    with ThreadPoolExecutor(1, thread_name_prefix="count") as counter, \
+            replacing(dwg_path) as staged:
+        counted = counter.submit(_modelspace_count, Path(dxf_path))
         stderr = dxf_to_dwg(dxf_path, staged, version)
-        warnings = verify_dwg(Path(dxf_path), staged, stderr)
+        warnings = verify_dwg(Path(dxf_path), staged, stderr, counted.result)
         # without the reader nothing can be told either way: only warn
         if (find_dwg2dxf() is not None
                 and tr(_UNREADABLE) in warnings):

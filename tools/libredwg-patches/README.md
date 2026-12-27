@@ -56,6 +56,15 @@ New, made necessary by what 0.15 does differently:
   DWG saved by IngeCAD; with the placeholder record it keeps every one, as
   IngeCAD counts them. LibreDWG's `make check` passes.
 
+- **Two quadratic steps when writing** (2026-12-27). `encode_objects_handles`
+  sorted the objects by handle with an insertion sort: `qsort` now, equal
+  handles in the order they were. The table of the global refs, which
+  `dwg_add_handleref` searches for an existing one, was a sorted array, and
+  a ref not at the end moved every one behind it: a hash table now. A 20 MB
+  DXF converts in 0.9 s instead of 2.1. Of 160 corpus plans every one comes
+  out byte for byte the same, but one the old converter itself writes
+  differently each time.
+
 ODA as the judge, 119 corpus drawings through IngeCAD's whole save path
 (load, intermediate DXF, `dxf2dwg`), 0.14.8597 stack against this one: 105
 the same, 14 better (8 that ODA rejected and 2 that could not be written now

@@ -195,10 +195,9 @@ def test_the_longest_share_goes_first(monkeypatch):
         def shutdown(self, *a, **k): pass
 
         def map(self, work, jobs, **k):
-            asked.extend(jobs)
+            asked.extend(number for _job, number in jobs)
             raise RuntimeError("enough")
 
-    monkeypatch.setattr(parallel, "ProcessPoolExecutor", Pool, raising=False)
     monkeypatch.setattr("concurrent.futures.ProcessPoolExecutor", Pool)
     document = Document.new()
     for i in range(400):

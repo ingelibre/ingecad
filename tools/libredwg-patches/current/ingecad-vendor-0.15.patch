@@ -531,3 +531,315 @@ tools/libredwg-patches/README.md, "Current state":
    int i;
    Dwg_Class *klass;
    int is_entity;
+--- a/src/dwg.c
++++ b/src/dwg.c
+@@ -4645,108 +4645,39 @@ dwg_supports_obj (const Dwg_Data *restrict dwg, const Dwg_Object *restrict obj)
+     return ver >= R_9;
+   return 1;
+ }
+-
+-static const void *
+-bsearch_ex (const void *pKey, const void *pBase, size_t numBase,
+-            size_t nItemWidth,
+-            int (*compare) (const void *pItemL, const void *pItemR),
+-            const void **ppBefore)
++/* The global refs by (absolute_ref, code), to find an existing one:
++   an open-addressing hash table, at most half full. Its size follows from the
++   number of its refs. (It was a sorted array: a ref not at the end moved all
++   the refs behind it, quadratic when importing a big DXF.) */
++static size_t
++ordered_ref_size (const size_t num)
+ {
+-  size_t numNow = numBase;
+-  char *pLo = (char *)pBase;
+-  char *pHi;
+-  if (NULL != ppBefore)
+-    {
+-      *ppBefore = NULL;
+-    }
+-  if (0 == numBase)
+-    {
+-      return NULL;
+-    }
+-  pHi = (char *)pBase + (numNow - 1) * nItemWidth;
+-  for (; pLo <= pHi;)
+-    {
+-      if (0 == numNow)
+-        {
+-          break;
+-        }
+-      if (1 == numNow)
+-        {
+-          if (0 == compare (pKey, pLo))
+-            {
+-              // pKey == pLo
+-              return pLo;
+-            }
+-          break;
+-        }
+-      else
+-        {
+-          size_t numHalf;
+-          char *pMid = NULL;
+-          int result;
+-
+-          numHalf = numNow / 2;
+-          pMid = pLo + (numNow & 1 ? numHalf : (numHalf - 1)) * nItemWidth;
+-          result = compare (pKey, pMid);
+-          if (0 == result)
+-            {
+-              // pKey == pMid
+-              return pMid;
+-            }
+-          if (result < 0)
+-            {
+-              // pKey < pMid
+-              pHi = pMid - nItemWidth;
+-              numNow = numNow & 1 ? numHalf : numHalf - 1;
+-            }
+-          else
+-            {
+-              // pKey > pMid
+-              pLo = pMid + nItemWidth;
+-              numNow = numHalf;
+-            }
+-        }
+-    }
+-  if (NULL != ppBefore)
+-    {
+-      if (compare (pKey, pLo) > 0)
+-        {
+-          // pKey > pLo
+-          pLo += nItemWidth;
+-          if (pLo < (char *)pBase + numBase * nItemWidth)
+-            {
+-              *ppBefore = pLo;
+-            }
+-        }
+-      else
+-        {
+-          // pKey < pLo
+-          *ppBefore = pLo;
+-        }
+-    }
+-  return NULL;
++  size_t size = REFS_PER_REALLOC;
++  while (size < 2 * num)
++    size *= 2;
++  return size;
+ }
+ 
+-static int
+-Ref_cmp (const void *key, const void *elem)
++// The slot of this ref, or the free slot to put it.
++static Dwg_Object_Ref **
++ordered_ref_slot (Dwg_Object_Ref **table, const size_t size,
++                  const BITCODE_RC code, const BITCODE_RLL absref)
+ {
+-  const Dwg_Object_Ref *pKey = (const Dwg_Object_Ref *)key;
+-  const Dwg_Object_Ref *pR = *(const Dwg_Object_Ref **)elem;
+-  // absolute_ref as the primary key: a new ref (highest handle so far)
+-  // lands at the end, so ordered_ref_add's memmove copies nothing.
+-  int retVal = pKey->absolute_ref > pR->absolute_ref    ? 1
+-               : pKey->absolute_ref == pR->absolute_ref ? 0
+-                                                        : -1;
+-  if (0 != retVal)
+-    return retVal;
+-  return (int)pKey->handleref.code - (int)pR->handleref.code;
++  uint64_t h = ((uint64_t)absref * 8 + code) * UINT64_C (0x9E3779B97F4A7C15);
++  size_t i = (size_t)(h >> 32) & (size - 1);
++  while (table[i]
++         && (table[i]->absolute_ref != absref
++             || table[i]->handleref.code != code))
++    i = (i + 1) & (size - 1);
++  return &table[i];
+ }
+ 
+ void
+ ordered_ref_add (Dwg_Data *dwg, Dwg_Object_Ref *ref)
+ {
+-  Dwg_Object_Ref **pBefore = NULL;
+-  Dwg_Object_Ref **pFound = NULL;
++  const size_t num = dwg->num_object_ordered_refs;
++  size_t size;
++  Dwg_Object_Ref **slot;
+   if (DWG_HDL_OWNER != ref->handleref.code
+       && DWG_HDL_SOFTOWN != ref->handleref.code
+       && DWG_HDL_HARDOWN != ref->handleref.code
+@@ -4759,69 +4690,41 @@ ordered_ref_add (Dwg_Data *dwg, Dwg_Object_Ref *ref)
+     {
+       return;
+     }
+-  if (0 == dwg->num_object_ordered_refs)
++  size = ordered_ref_size (num + 1);
++  if (0 == num || size != ordered_ref_size (num))
+     {
+-      dwg->object_ordered_ref = (Dwg_Object_Ref **)calloc (
+-          REFS_PER_REALLOC, sizeof (Dwg_Object_Ref *));
+-    }
+-  else
+-    {
+-      if (0 == (dwg->num_object_ordered_refs % REFS_PER_REALLOC))
++      Dwg_Object_Ref **pNew
++          = (Dwg_Object_Ref **)calloc (size, sizeof (Dwg_Object_Ref *));
++      if (NULL != pNew && 0 != num)
+         {
+-          Dwg_Object_Ref **pNew = (Dwg_Object_Ref **)realloc (
+-              dwg->object_ordered_ref,
+-              sizeof (Dwg_Object_Ref *)
+-                  * (dwg->num_object_ordered_refs + REFS_PER_REALLOC));
+-          if (NULL == pNew)
+-            {
+-              // realloc failure,back to linear search
+-              if (NULL != dwg->object_ordered_ref)
+-                {
+-                  free (dwg->object_ordered_ref);
+-                  dwg->object_ordered_ref = NULL;
+-                }
+-              dwg->num_object_ordered_refs = (BITCODE_BL)-1;
+-              return;
+-            }
+-          else
++          const size_t old_size = ordered_ref_size (num);
++          for (size_t i = 0; i < old_size; i++)
+             {
+-              dwg->object_ordered_ref = pNew;
+-              memset (&dwg->object_ordered_ref[dwg->num_object_ordered_refs],
+-                      0, REFS_PER_REALLOC * sizeof (Dwg_Object_Ref *));
++              Dwg_Object_Ref *old = dwg->object_ordered_ref[i];
++              if (old)
++                *ordered_ref_slot (pNew, size, old->handleref.code,
++                                   old->absolute_ref)
++                    = old;
+             }
+         }
+-    }
+-  pFound = (Dwg_Object_Ref **)bsearch_ex (
+-      ref, dwg->object_ordered_ref, dwg->num_object_ordered_refs,
+-      sizeof (Dwg_Object_Ref *), Ref_cmp, (const void **)&pBefore);
+-  if (NULL == pFound)
+-    {
+-      // OK, no duplicates
+-      if (NULL != pBefore)
+-        {
+-          // Find the insertion point and insert before it
+-          size_t numCopy = dwg->num_object_ordered_refs
+-                           - (pBefore - dwg->object_ordered_ref);
+-          memmove (&pBefore[1], pBefore, sizeof (Dwg_Object_Ref *) * numCopy);
+-          *pBefore = ref;
+-        }
+-      else
++      free (dwg->object_ordered_ref);
++      dwg->object_ordered_ref = pNew;
++      if (NULL == pNew)
+         {
+-          // The new key is the largest and attached to the last
+-          dwg->object_ordered_ref[dwg->num_object_ordered_refs] = ref;
++          // out of memory, back to linear search
++          dwg->num_object_ordered_refs = (BITCODE_BL)-1;
++          return;
+         }
+-      dwg->num_object_ordered_refs++;
+     }
+-  else
++  slot = ordered_ref_slot (dwg->object_ordered_ref, size, ref->handleref.code,
++                           ref->absolute_ref);
++  // dwg_add_handleref only dedupes on some paths (e.g. obj == NULL), yet
++  // always calls ordered_ref_add. Refs with the same key are interchangeable,
++  // so just keep the first.
++  if (!*slot)
+     {
+-      // Duplicate (code, absref) pair. This DOES happen: dwg_add_handleref
+-      // only dedupes via ordered_ref_find on some paths (e.g. obj == NULL),
+-      // yet always calls ordered_ref_add. Disabling the index here demoted
+-      // every later lookup to a linear scan over all refs — quadratic DXF
+-      // import (minutes for a 19 MB file). Refs with the same key are
+-      // interchangeable by design (the dedupe branch returns any of them),
+-      // so just skip the duplicate and keep the index alive.
+-      return;
++      *slot = ref;
++      dwg->num_object_ordered_refs++;
+     }
+ }
+ 
+@@ -4829,33 +4732,24 @@ const Dwg_Object_Ref *
+ ordered_ref_find (Dwg_Data *dwg, const BITCODE_RC code,
+                   const unsigned long absref)
+ {
+-  Dwg_Object_Ref nKey;
+   if (0 == dwg->num_object_refs)
+     {
+       return NULL;
+     }
+ 
+-  nKey.handleref.code = code;
+-  nKey.absolute_ref = absref;
+-
+-  // bsearch first, if possible and useful
++  // hashed, if possible and useful
+   if (dwg->object_ordered_ref && dwg->num_object_ordered_refs > 4)
+     {
+-      Dwg_Object_Ref **pFound = (Dwg_Object_Ref **)bsearch (
+-          &nKey, dwg->object_ordered_ref, dwg->num_object_ordered_refs,
+-          sizeof (Dwg_Object_Ref *), Ref_cmp);
+-      if (NULL != pFound)
+-        {
+-          return *pFound;
+-        }
+-      return NULL;
++      return *ordered_ref_slot (dwg->object_ordered_ref,
++                                ordered_ref_size (dwg->num_object_ordered_refs),
++                                code, absref);
+     }
+ 
+-  // lsearch, if can't bsearch
++  // or linear
+   for (BITCODE_BL i = 0; i < dwg->num_object_refs; i++)
+     {
+       const Dwg_Object_Ref *pRef = dwg->object_ref[i];
+-      if (0 == Ref_cmp (&nKey, &pRef))
++      if (pRef->absolute_ref == absref && pRef->handleref.code == code)
+         {
+           return pRef;
+         }
+--- a/src/encode.c
++++ b/src/encode.c
+@@ -362,6 +362,17 @@ typedef struct
+   BITCODE_BL index;
+ } Object_Map;
+ 
++// By handle. Equal handles keep the order of the objects.
++static int
++Object_Map_cmp (const void *a, const void *b)
++{
++  const Object_Map *m1 = (const Object_Map *)a;
++  const Object_Map *m2 = (const Object_Map *)b;
++  if (m1->handle != m2->handle)
++    return m1->handle > m2->handle ? 1 : -1;
++  return m1->index > m2->index ? 1 : m1->index < m2->index ? -1 : 0;
++}
++
+ /*--------------------------------------------------------------------------------
+  * Private functions prototypes
+  */
+@@ -2643,19 +2654,7 @@ encode_objects_handles (Dwg_Data *restrict dwg, Bit_Chain *restrict dat,
+       omap[i].index = i; // i.e. dwg->object[j].index
+       omap[i].handle = dwg->object[i].handle.value;
+     }
+-  // insertion sort
+-  for (i = 0; i < dwg->num_objects; i++)
+-    {
+-      Object_Map tmap;
+-      j = i;
+-      tmap = omap[i];
+-      while (j > 0 && omap[j - 1].handle > tmap.handle)
+-        {
+-          omap[j] = omap[j - 1];
+-          j--;
+-        }
+-      omap[j] = tmap;
+-    }
++  qsort (omap, dwg->num_objects, sizeof (Object_Map), Object_Map_cmp);
+   if (DWG_LOGLEVEL >= DWG_LOGLEVEL_HANDLE)
+     {
+       LOG_HANDLE ("\nSorted handles:\n");

@@ -56,6 +56,52 @@ def apply() -> None:
     _patch_caret_decode()
     _patch_clipping_node_cycles()
     _patch_concave_clip_away_from_the_edge()
+    _patch_dimstyle_dangling_names()
+    from core import dxf_write
+
+    dxf_write.install()
+
+
+def _patch_dimstyle_dangling_names() -> None:
+    """A DIMSTYLE naming an arrow block, a text style or a linetype the
+    drawing does not have must not stop the whole save.
+
+    ezdxf turns those names into handles as it writes and raises on one it
+    cannot find. A plan of the corpus has a DIMBLK that points nowhere: it
+    opened, and could not be saved at all, as DWG or DXF. The broken
+    reference is left out of the file, which reads as the default.
+    """
+    from ezdxf.entities import dimstyle
+    from ezdxf.render.arrows import ARROWS
+
+    DimStyle = dimstyle.DimStyle
+    original = DimStyle.set_handles
+    if getattr(original, "_ingecad_patch", False):
+        return
+
+    def missing(self) -> list:
+        doc, dxf = self.doc, self.dxf
+        out = [name for name in dimstyle.DIM_ARROW_HEAD_ATTRIBS
+               if dxf.get(name) and not ARROWS.is_acad_arrow(dxf.get(name))
+               and dxf.get(name) != ARROWS.closed_filled
+               and dxf.get(name) not in doc.blocks]
+        out += [name for name in dimstyle.DIM_LINETYPE_ATTRIBS
+                if dxf.get(name) and dxf.get(name) not in doc.linetypes]
+        name = dimstyle.DIM_TEXT_STYLE_ATTR
+        if dxf.get(name) and dxf.get(name) not in doc.styles:
+            out.append(name)
+        return out
+
+    def set_handles(self) -> None:
+        values = self.dxf.__dict__
+        broken = {name: values.pop(name) for name in missing(self)}
+        try:
+            original(self)
+        finally:
+            values.update(broken)            # the drawing stays as it was
+
+    set_handles._ingecad_patch = True
+    DimStyle.set_handles = set_handles
 
 
 def dms_text(degrees: float, dimadec: int, dimdsep: str = ".",

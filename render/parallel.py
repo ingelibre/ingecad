@@ -28,10 +28,11 @@ from __future__ import annotations
 
 import logging
 import os
-import sys
-import warnings
 from dataclasses import fields
 from typing import Optional
+
+from core import forked
+from core.forked import workers
 
 logger = logging.getLogger(__name__)
 
@@ -51,12 +52,8 @@ _BUCKET_LISTS = None          # the list fields of Bucket, read once
 
 
 def available() -> bool:
-    return (sys.platform.startswith("linux") and hasattr(os, "fork")
+    return (forked.available()
             and os.environ.get("INGECAD_SERIAL_REGEN", "") not in ("1", "true"))
-
-
-def workers() -> int:
-    return max(1, min(8, (os.cpu_count() or 1) - 1))
 
 
 def cost_model(doc):
@@ -180,72 +177,10 @@ def _fork_and_merge(make_frontend, model, min_cost, processes, plan,
             frontend.draw_layout(layout, layout_properties=properties)
         return backend.buckets, backend.images, backend.background, list(frontend.skipped)
 
-    import multiprocessing
-    from concurrent.futures import ProcessPoolExecutor
-
-    global _WORK
-    _WORK = work                  # the forked children find it here
-    try:
-        with warnings.catch_warnings():
-            # "this process is multi-threaded, fork() may deadlock": the
-            # children run only ezdxf and never Qt (see _run_share), and a
-            # child that dies or hangs anyway costs a serial regen, not the
-            # drawing: a dead one is noticed at once (BrokenProcessPool),
-            # a stuck one at the timeout
-            warnings.simplefilter("ignore", DeprecationWarning)
-            pool = ProcessPoolExecutor(
-                max_workers=min(processes, len(jobs)),
-                mp_context=multiprocessing.get_context("fork"))
-            try:
-                _spawn_gently(pool)
-                # the children fork on the first submit, inside this filter
-                # the longest first: one of them left for last was what
-                # every other worker waited for
-                order = sorted(range(len(jobs)), key=lambda n: -weights[n])
-                done = dict(zip(order, pool.map(_run_share, order,
-                                                timeout=TIMEOUT_S)))
-                parts = [done[n] for n in range(len(jobs))]
-            finally:
-                for process in list(getattr(pool, "_processes", {}).values()):
-                    process.kill()    # a stuck child must not outlive the regen
-                pool.shutdown(wait=False, cancel_futures=True)
-    except Exception as exc:                  # noqa: BLE001 - serial will do
-        logger.warning("parallel regen failed, drawing serially: %s: %s",
-                       type(exc).__name__, exc)
+    parts = forked.run(work, weights, processes, "regen", TIMEOUT_S)
+    if parts is None:
         return None
-    finally:
-        _WORK = None
     return _merge(make_frontend()[1], parts)
-
-
-#: Pause between two forks, so the GUI thread gets the interpreter back.
-FORK_BREATH_S = 0.006
-
-
-def _spawn_gently(pool) -> None:
-    """Start the pool's workers one by one with a pause in between.
-
-    A fork of the window's process holds the GIL for ~20 ms (its page
-    tables: a real plan open is a gigabyte), and the executor forks all of
-    them back to back on the first submit -- eight in a row froze the GUI
-    for 160-240 ms at the start of EVERY parallel regen, on every edit of a
-    big plan and every sheet switch (measured, Planos Constructivos). Spread
-    out, they are eight hiccups of a frame each. ``_spawn_process`` is the
-    executor's own (3.9+) and spawns only the missing workers afterwards;
-    without it the executor forks the burst as before.
-    """
-    import time
-
-    spawn = getattr(pool, "_spawn_process", None)
-    processes = getattr(pool, "_processes", None)
-    if spawn is None or processes is None:
-        return
-    try:
-        while len(processes) < pool._max_workers:
-            spawn()
-            time.sleep(FORK_BREATH_S)
-    except Exception:                         # noqa: BLE001 - the burst, then
-        return
 
 
 def _viewports_see_only(share) -> None:
@@ -286,20 +221,6 @@ def draw_sheet_parallel(make_frontend, layout, *, min_cost: int = MIN_COST,
                            lambda index, share: (layout, None, share, index == 0,
                                                  None),
                            per_worker=1)
-
-
-_WORK = None
-
-
-def _run_share(job):
-    # The fork copied every object of the window, Qt wrappers included. A
-    # garbage collection here would run their destructors outside Qt's
-    # thread -- the crash core/gc_guard exists for. The child lives for
-    # seconds: it never collects.
-    import gc
-
-    gc.disable()
-    return _WORK(job)
 
 
 def _merge(backend, parts):

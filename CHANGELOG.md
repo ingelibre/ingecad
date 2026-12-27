@@ -22,6 +22,13 @@
   froze the window for 9 seconds and now takes 0.6; undoing an ERASE goes from
   1.8 s to 0.1; and a MOVE typed with coordinates no longer leaves the canvas
   empty for a few seconds.
+- **Saving takes less than half the time**: a 5 MB drawing is saved as DWG in
+  2 s instead of 5.2. The file that is converted is written on several cores
+  on Linux, and nearly twice as fast on one, which also speeds up saving as
+  DXF and the automatic save; and the converter no longer slows down with the
+  number of objects. What is written is the same to the last byte.
+- **A drawing whose dimension style names a missing arrow block, text style or
+  linetype can be saved.** It opened, and every attempt to save it failed.
 - **A faster Flatpak**: it brings its own optimised Python, and its files come
   compiled instead of being compiled again at every start. The window is up
   in a little over half the time, and a big drawing opens about a quarter
