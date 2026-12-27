@@ -240,6 +240,11 @@ def dwg_to_dxf(dwg_path: Path) -> Path:
     encoding is a known gotcha family (skp2dae), so the *output* side stays
     plain even when the input drawing name carries accents.
     """
+    from core import ahead
+
+    out_dxf = ahead.converted(dwg_path)
+    if out_dxf is not None:
+        return out_dxf                        # handles and all
     out_dxf = _converted_ahead(dwg_path) or _convert_dwg(dwg_path)
     _repair_handles(out_dxf)
     return out_dxf
@@ -342,13 +347,20 @@ def _discard_temp_dxf(dxf_path: Path) -> None:
     never comes back. Recognised by prefix and no other way: tests monkeypatch
     ``dwg_to_dxf`` to hand back fixture paths that must survive.
     """
+    from core import ahead
+
+    if ahead.owns(dxf_path):
+        return
     parent = dxf_path.parent
     if parent.name.startswith("ingecad-dwg-"):
         shutil.rmtree(parent, ignore_errors=True)
 
 
-def load_dwg(dwg_path: Path, progress=None):
+def load_dwg(dwg_path: Path, progress=None, dxf_path: Optional[Path] = None):
     """Open a DWG as a Document via LibreDWG.
+
+    ``dxf_path`` is its conversion when the caller has it (from
+    :func:`dwg_to_dxf`), and stays the caller's.
 
     LibreDWG reads up to r2018. Output is validated — for some r2013+
     drawings (AcDs segments) it can emit structurally broken DXF where
@@ -362,13 +374,16 @@ def load_dwg(dwg_path: Path, progress=None):
                                repair_dimstyle_defaults, repair_invalid_defaults)
 
     dwg_path = Path(dwg_path)
-    dxf_path = dwg_to_dxf(dwg_path)
+    ours = dxf_path is None
+    if ours:
+        dxf_path = dwg_to_dxf(dwg_path)
     if progress is not None:
         progress("Reading the drawing...")     # the DWG is now a DXF
     try:
         document = Document.load(dxf_path)
     finally:
-        _discard_temp_dxf(dxf_path)
+        if ours:
+            _discard_temp_dxf(dxf_path)
     # \U+xxxx is what AutoCAD writes for a character its codepage cannot
     # hold — and what we write ourselves on save (see core.encoding). ezdxf
     # does not decode it, so without this the canvas shows the raw code.

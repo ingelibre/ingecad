@@ -4,7 +4,8 @@
 
 - **DWG files open sooner**: the repairs a converted drawing needs are made in
   one pass, five times faster. A 5 MB drawing loads in 2.4 s instead of 2.9.
-  One double-clicked with IngeCAD closed is converted while the window comes up.
+  On Linux, one double-clicked with IngeCAD closed is converted, read and drawn
+  by a second process while the window comes up: it shows half a second sooner.
   And the file is now read by a small library written in Rust, which also
   finishes the lines, polylines, circles, texts and other plain objects by
   itself; whatever it does not recognise goes the way it always did. All in

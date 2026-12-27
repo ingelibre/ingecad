@@ -8,9 +8,17 @@ Licensed under GPL-3.0-or-later. See LICENSE.
 """
 from __future__ import annotations
 
+import gc
 import os
 import sys
 from pathlib import Path
+
+if __name__ == "__main__":
+    # before the imports below: a drawing given to the program is prepared
+    # by another process while this one starts (core/ahead.py)
+    from core import ahead
+
+    ahead.start(sys.argv[1:])
 
 from PySide6.QtCore import QSettings
 from PySide6.QtCore import QCoreApplication
@@ -249,6 +257,9 @@ def main() -> int:
 
         return mcp_main()
     sys.setswitchinterval(0.001)
+    # Starting up makes tens of thousands of objects and hardly any garbage:
+    # looking for it on the way cost a tenth of the time.
+    gc.disable()
     # Name the application BEFORE anything reads QSettings. The surface
     # format has to be fixed before QApplication exists, and it reads the
     # display settings -- so with the names set afterwards it was reading an
@@ -296,10 +307,13 @@ def main() -> int:
 
     drawings = _drawing_args(sys.argv[1:])
     instance = single_instance.claim([str(d) for d in drawings])
+    from core import ahead
+
     if instance is None:
+        ahead.drop()
         return 0
     first_dwg = next((d for d in drawings if d.suffix.lower() == ".dwg"), None)
-    if first_dwg is not None:
+    if first_dwg is not None and not ahead.running():
         # the converter works while the window is being built
         from formats.dwg_bridge import convert_ahead
 
@@ -316,6 +330,10 @@ def main() -> int:
     # when the message arrives, so opening first painted the "Opening..."
     # text underneath the coordinates, both illegible.
     window.show()
+    from core import gc_guard
+
+    if not gc_guard.pauses():                 # else the last worker does it
+        gc.enable()
     # Documents passed on the command line (the OS file association's
     # double-click hands them as arguments) open right away, a tab each;
     # otherwise start with a blank drawing, like AutoCAD's Drawing1, so the

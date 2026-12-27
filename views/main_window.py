@@ -81,6 +81,7 @@ class _OpenWorker(QThread):
             self._run()
 
     def _run(self) -> None:
+        from core import ahead
         from formats.dwg_bridge import DwgBridgeError, load_dwg
         from render.backend import build_scene
 
@@ -93,13 +94,17 @@ class _OpenWorker(QThread):
                 self.phase.emit("Reading the drawing...")
                 document = Document.load(self._path)
             self.phase.emit("Regenerating...")
-            scene = build_scene(document)
+            scene = ahead.scene(document)     # drawn while we started?
+            if scene is None:
+                scene = build_scene(document)
         except (DocumentError, DwgBridgeError) as exc:
             self.failed.emit(str(exc))
         except Exception as exc:  # a malformed file must never crash the app
             self.failed.emit(f"{type(exc).__name__}: {exc}")
         else:
             self.done.emit(document, scene)
+        finally:
+            ahead.drop()                      # it was for this drawing only
 
 
 class RegenWorker(QThread):
@@ -1873,8 +1878,9 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         # Built from the packs installed under i18n/, so adding a language is
         # dropping a folder — never editing this file. Each is listed in its
         # own name, recognizable no matter which language is active.
-        for code in i18n.available_languages():
-            act = QAction(i18n.language_name(code), self)
+        packs = i18n.language_packs()
+        for code in sorted(packs):
+            act = QAction(packs[code].name, self)
             act.setCheckable(True)
             act.setChecked(i18n.current_language() == code)
             act.triggered.connect(lambda _=False, c=code: self._set_language(c))

@@ -112,6 +112,9 @@ def _restart_under_xcb(platform_name: str) -> str:
     # a restart nobody announced looks like a crash in the log.
     print("IngeCAD: this driver cannot create an OpenGL context under "
           "Wayland; restarting under X11.", file=sys.stderr, flush=True)
+    from core import ahead
+
+    ahead.drop()                         # the new program starts its own
     try:
         os.execv(sys.executable, [sys.executable] + argv)
     except OSError:
