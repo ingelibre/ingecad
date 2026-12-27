@@ -110,132 +110,126 @@ def _run(cmd: list[str], out_path: Path) -> str:
     return proc.stderr or ""
 
 
-def _read_dxf_lines(dxf_path: Path) -> list[str]:
-    r"""Split an ASCII DXF into lines on "\n" only.
-
-    Not ``str.splitlines()``: that also breaks on \x0b, \x0c, \x1c-\x1e and
-    \x85, and latin-1 turns byte 0x85 into U+0085. Real drawings do carry that
-    byte (binary chunks, accented text), so splitlines() invents phantom lines
-    and every tag/value pair after the first one is off by one — which silently
-    turns a handle rewrite into a corrupted group code. Latin-1 plus a plain
-    "\n" split keeps the byte stream exact in both directions.
-    """
-    return dxf_path.read_bytes().decode("latin-1").split("\n")
-
-
-def _write_dxf_lines(dxf_path: Path, lines: list[str]) -> None:
-    dxf_path.write_bytes("\n".join(lines).encode("latin-1"))
-
-
-def _strip_null_handles(dxf_path: Path) -> None:
-    """Drop (5, 0) tag pairs from an ASCII DXF.
-
-    LibreDWG 0.14 emits ENDBLK entities with handle 0 ("Empty ENDBLK"
-    warning), which ezdxf rejects even in recover mode; with the pair gone,
-    recover assigns a fresh handle. Track L: minimized, to be reported upstream.
-    """
-    lines = _read_dxf_lines(dxf_path)
-    out: list[str] = []
-    dropped = 0
-    i = 0
-    while i + 1 < len(lines):  # ASCII DXF is a strict tag/value pair stream
-        if lines[i].strip() == "5" and lines[i + 1].strip() == "0":
-            dropped += 1
-            i += 2
-            continue
-        out.append(lines[i])
-        out.append(lines[i + 1])
-        i += 2
-    out.extend(lines[i:])
-    if dropped:
-        _write_dxf_lines(dxf_path, out)
-
-
 #: Sections whose objects carry a handle in group 5. HEADER is excluded on
 #: purpose: there group 5 is the *value* of $HANDSEED, not an object handle.
-_HANDLE_SECTIONS = frozenset({"TABLES", "BLOCKS", "ENTITIES", "OBJECTS"})
+_HANDLE_SECTIONS = frozenset({b"TABLES", b"BLOCKS", b"ENTITIES", b"OBJECTS"})
 
 #: Handles above this are already corrupt (real ones stay far below), so they
 #: must not drag the fresh-handle counter into nonsense.
 _MAX_SANE_HANDLE = 1 << 32
 
 
-def _dedupe_handles(dxf_path: Path) -> int:
-    """Give a fresh handle to objects that reuse one; returns how many.
+def _repair_handles(dxf_path: Path) -> tuple[int, int]:
+    r"""Drop null handles and renumber repeated ones in the DXF LibreDWG
+    wrote; returns how many of each.
 
-    LibreDWG emits some objects (LAYOUT, GROUP, ACDBPLACEHOLDER...) with a
-    handle that already belongs to a table record. Handles must be unique, so
-    ezdxf resolves the handle to whichever object it read *last*, and one
+    Null: LibreDWG 0.14 emits ENDBLK entities with handle 0 ("Empty ENDBLK"
+    warning), which ezdxf rejects even in recover mode; with the pair gone,
+    it assigns a fresh handle.
+
+    Repeated: LibreDWG emits some objects (LAYOUT, GROUP,
+    ACDBPLACEHOLDER...) with a handle that already belongs to a table record.
+    ezdxf resolves a handle to whichever object it read *last*, and one
     collision is enough to lose the whole drawing: when handle 2 (the
     ``*Model_Space`` BLOCK_RECORD) is stolen, ezdxf reports either
     ``expected BLOCK_RECORD(#2) for layout 'Model'`` or
-    ``Invalid DXF attribute "paperspace" for entity LAYOUT`` and refuses the file.
+    ``Invalid DXF attribute "paperspace" for entity LAYOUT`` and refuses the
+    file. The first user of a handle keeps it -- table records are written
+    before the OBJECTS section, so the first one is the legitimate owner --
+    and later claimants are renumbered above every handle in the file.
+    Anything that referenced a renumbered object was already ambiguous, so
+    nothing that resolved before stops resolving. Reported upstream as
+    LibreDWG#1356.
 
-    The first user of a handle keeps it — table records are written before the
-    OBJECTS section, so the first one is the legitimate owner — and later
-    claimants are renumbered above every handle in the file. Anything that
-    referenced a renumbered object was already ambiguous, so nothing that
-    resolved before stops resolving.
-
-    Reported upstream as LibreDWG#1356.
+    One read, one pass and at most one write for both: every DWG opened waits
+    for this. The file is a strict stream of code/value line pairs, so only
+    the pairs of four group codes are looked at, and numpy finds them without
+    splitting the file into millions of strings. Lines end at "\n" alone:
+    text would also break on \x0b, \x1c or \x85, which real drawings carry,
+    and every pair after the first phantom line would be off by one.
     """
-    lines = _read_dxf_lines(dxf_path)
+    import numpy as np
 
-    # Pass 1: locate each object's handle line, and the $HANDSEED value line.
-    spots: list[tuple[int, str]] = []  # (index of the value line, handle)
+    data = dxf_path.read_bytes()
+    chars = np.frombuffer(data, np.uint8)
+    ends = np.append(np.flatnonzero(chars == 10), len(data))
+    starts = np.concatenate(([0], ends[:-1] + 1))
+    pairs = len(ends) // 2
+    # a one-digit code: its last character, alone or after the padding
+    first, last = starts[0:2 * pairs:2], ends[0:2 * pairs:2] - 1
+    last = last - ((last > first) & (chars[last] == 13))       # "\r\n"
+    marks = np.flatnonzero(
+        (last >= first) & np.isin(chars[last], np.frombuffer(b"0259", np.uint8))
+        & ((last == first) | (chars[last - 1] == 32)))
+    codes = chars[last[marks]].tobytes().decode("ascii")
+
+    null: list[int] = []               # pairs to drop
+    spots: list[tuple[int, str]] = []  # (pair, handle)
     seed_at: Optional[int] = None
-    section: Optional[str] = None
+    section: Optional[bytes] = None
     expecting = False  # a 0/NAME was just seen, its group 5 is still pending
-    i = 0
-    while i + 1 < len(lines):
-        code, value = lines[i].strip(), lines[i + 1].strip()
-        if code == "0":
-            if value == "ENDSEC":
+    seeding = False    # the pair before was 9/$HANDSEED
+    value_from = starts[2 * marks + 1].tolist()
+    value_to = ends[2 * marks + 1].tolist()
+    for pair, code, begin, end in zip(marks.tolist(), codes, value_from, value_to):
+        value = data[begin:end].strip()
+        if code == "5":
+            if value == b"0":
+                null.append(pair)
+            elif seeding:
+                seed_at = pair
+            elif expecting and section in _HANDLE_SECTIONS:
+                spots.append((pair, value.decode("latin-1")))
+                expecting = False
+        elif code == "0":
+            if value == b"ENDSEC":
                 section = None
-            expecting = value not in ("SECTION", "ENDSEC", "EOF")
+            expecting = value not in (b"SECTION", b"ENDSEC", b"EOF")
         elif code == "2" and section is None:
             section = value  # the 2/<name> right after 0/SECTION
-        elif code == "9" and value == "$HANDSEED" and i + 3 < len(lines):
-            seed_at = i + 3 if lines[i + 2].strip() == "5" else None
-        elif code == "5" and expecting and section in _HANDLE_SECTIONS:
-            spots.append((i + 1, value))
-            expecting = False
-        i += 2
+        seeding = code == "9" and value == b"$HANDSEED"
 
-    def as_int(handle: str) -> Optional[int]:
-        try:
-            return int(handle, 16)
-        except ValueError:
-            return None
-
-    # Pass 2: keep the first claimant, renumber the rest.
+    # keep the first claimant, renumber the rest
     seen: set[str] = set()
     collisions: list[int] = []
-    for idx, handle in spots:
+    for pair, handle in spots:
         if handle in seen:
-            collisions.append(idx)
+            collisions.append(pair)
         else:
             seen.add(handle)
-    if not collisions:
-        return 0
+    if not null and not collisions:
+        return 0, 0
+    # (from, to, what goes there instead)
+    edits = [(starts[2 * pair], ends[2 * pair + 1] + 1, b"") for pair in null]
+    if collisions:
+        sane = []
+        for handle in seen:
+            try:
+                number = int(handle, 16)
+            except ValueError:
+                continue
+            if number < _MAX_SANE_HANDLE:
+                sane.append(number)
+        nxt = max(sane, default=0) + 1
 
-    used = {h for _, h in spots}
-    sane = [n for n in (as_int(h) for _, h in spots) if n is not None and n < _MAX_SANE_HANDLE]
-    nxt = (max(sane) if sane else 0) + 1
-    for idx in collisions:
-        while format(nxt, "X") in used:
+        def replace(pair: int, number: int) -> None:
+            edits.append((starts[2 * pair + 1], ends[2 * pair + 1], b"%X" % number))
+
+        for pair in collisions:
+            while format(nxt, "X") in seen:
+                nxt += 1
+            replace(pair, nxt)
             nxt += 1
-        fresh = format(nxt, "X")
-        used.add(fresh)
-        lines[idx] = fresh
-        nxt += 1
-
-    # Keep $HANDSEED above everything we handed out, or a later writer collides.
-    if seed_at is not None:
-        lines[seed_at] = format(nxt, "X")
-
-    _write_dxf_lines(dxf_path, lines)
-    return len(collisions)
+        # $HANDSEED above everything handed out, or a later writer collides
+        if seed_at is not None:
+            replace(seed_at, nxt)
+    out, done = [], 0
+    for begin, end, text in sorted(edits):
+        out += (data[done:begin], text)
+        done = end
+    out.append(data[done:])
+    dxf_path.write_bytes(b"".join(out))
+    return len(null), len(collisions)
 
 
 def dwg_to_dxf(dwg_path: Path) -> Path:
@@ -246,8 +240,7 @@ def dwg_to_dxf(dwg_path: Path) -> Path:
     plain even when the input drawing name carries accents.
     """
     out_dxf = _convert_dwg(dwg_path)
-    _strip_null_handles(out_dxf)
-    _dedupe_handles(out_dxf)
+    _repair_handles(out_dxf)
     return out_dxf
 
 

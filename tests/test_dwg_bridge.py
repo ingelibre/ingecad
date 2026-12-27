@@ -5,7 +5,6 @@
 vendor/ build."""
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 import ezdxf
@@ -179,7 +178,7 @@ def _steal_handle(dxf_path, dxftype: str, victim_handle: str) -> None:
     raise AssertionError(f"no {dxftype} found to corrupt")
 
 
-def test_dedupe_handles_recovers_a_stolen_modelspace_handle(tmp_path):
+def test_repair_handles_recovers_a_stolen_modelspace_handle(tmp_path):
     # The real killer of LibreDWG#1356: an OBJECTS-section object takes the
     # handle of the *Model_Space BLOCK_RECORD, and the whole file stops loading.
     doc = ezdxf.new("R2018")
@@ -196,45 +195,61 @@ def test_dedupe_handles_recovers_a_stolen_modelspace_handle(tmp_path):
     with pytest.raises(ezdxf.DXFError):
         ezdxf.readfile(dxf)
 
-    assert dwg_bridge._dedupe_handles(dxf) == 1
+    assert dwg_bridge._repair_handles(dxf) == (0, 1)
     assert len(ezdxf.readfile(dxf).modelspace().query("LINE")) == 7
     # Idempotent: a repaired file has nothing left to renumber.
-    assert dwg_bridge._dedupe_handles(dxf) == 0
+    assert dwg_bridge._repair_handles(dxf) == (0, 0)
 
 
-def test_dedupe_handles_leaves_a_clean_file_untouched(tmp_path):
+def test_repair_handles_leaves_a_clean_file_untouched(tmp_path):
     dxf = _dxf_with(4, tmp_path / "clean.dxf")
     before = dxf.read_bytes()
-    assert dwg_bridge._dedupe_handles(dxf) == 0
+    assert dwg_bridge._repair_handles(dxf) == (0, 0)
     assert dxf.read_bytes() == before  # not rewritten at all
 
 
-def test_dxf_lines_do_not_split_on_byte_0x85(tmp_path):
+def test_repair_handles_does_not_split_on_byte_0x85(tmp_path):
     # str.splitlines() breaks on \x0b \x0c \x1c-\x1e \x85 too, and latin-1 maps
     # byte 0x85 to U+0085. Real drawings carry it, and one phantom line shifts
     # every tag/value pair after it -> a handle rewrite lands on a group code.
-    dxf = _dxf_with(2, tmp_path / "raw.dxf")
+    doc = ezdxf.new("R2018")
+    doc.modelspace().add_line((0, 0), (1, 1))
+    doc.groups.new("G1").extend(doc.modelspace().query("LINE"))
+    dxf = tmp_path / "raw.dxf"
+    doc.saveas(dxf)
+    _steal_handle(dxf, "GROUP", doc.block_records.get("*Model_Space").dxf.handle)
     # into a free-text *value* line, so the tag structure itself stays intact
-    raw = dxf.read_bytes().replace(b"ANSI_1252", b"ANSI_1252\x85", 1)
+    raw = dxf.read_bytes().replace(b"ANSI_1252", b"ANSI_1252\x85\x0b\x1c", 1)
     assert b"\x85" in raw, "the fixture needs a value line to poison"
     dxf.write_bytes(raw)
 
-    def anchors_off_pairing(lines: list[str]) -> int:
-        """How many '0'/<NAME> records land on an odd index (0 == pairing intact)."""
-        return sum(
-            1
-            for i in range(len(lines) - 1)
-            if lines[i].strip() == "0"
-            and re.fullmatch(r"[A-Z][A-Z0-9_$*]{1,30}", lines[i + 1].strip())
-            and i % 2
-        )
+    assert dwg_bridge._repair_handles(dxf) == (0, 1)
+    before, after = raw.split(b"\n"), dxf.read_bytes().split(b"\n")
+    changed = [i for i, (x, y) in enumerate(zip(before, after)) if x != y]
+    assert len(before) == len(after)
+    # the GROUP's handle and $HANDSEED, both value lines of a group 5
+    assert len(changed) == 2
+    assert all(i % 2 and after[i - 1].strip() == b"5" for i in changed)
 
-    assert anchors_off_pairing(dwg_bridge._read_dxf_lines(dxf)) == 0
-    # ...whereas splitlines() invents a line at the 0x85 and shifts the rest
-    assert anchors_off_pairing(raw.decode("latin-1").splitlines(keepends=True)) > 0
-    # and the round trip stays byte-exact
-    dwg_bridge._write_dxf_lines(dxf, dwg_bridge._read_dxf_lines(dxf))
-    assert dxf.read_bytes() == raw
+
+def test_repair_handles_drops_null_and_renumbers_in_one_pass(tmp_path):
+    pairs = [("0", "SECTION"), ("2", "HEADER"), ("9", "$HANDSEED"), ("5", "20"),
+             ("0", "ENDSEC"), ("0", "SECTION"), ("2", "BLOCKS"),
+             ("0", "BLOCK"), ("5", "1A"), ("2", "B"),
+             ("0", "ENDBLK"), ("  5", "0"), ("8", "0"),
+             ("0", "ENDSEC"), ("0", "SECTION"), ("2", "OBJECTS"),
+             ("0", "LAYOUT"), ("5", "1A"), ("0", "ENDSEC"), ("0", "EOF")]
+    dxf = tmp_path / "both.dxf"
+
+    def text(rows):
+        return "".join(f"{c}\n{v}\n" for c, v in rows).encode()
+
+    dxf.write_bytes(text(pairs))
+    assert dwg_bridge._repair_handles(dxf) == (1, 1)
+    want = [p for p in pairs if p != ("  5", "0")]
+    want[want.index(("0", "LAYOUT")) + 1] = ("5", "1B")
+    want[3] = ("5", "1C")                      # above everything handed out
+    assert dxf.read_bytes() == text(want)
 
 
 def test_load_dwg_does_not_leak_its_temp_dxf(tmp_path):

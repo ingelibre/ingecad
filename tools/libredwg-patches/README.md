@@ -544,7 +544,7 @@ not frame 10³⁰¹ because one vertex says so.
 Still open and **not** patched here:
 [#1356](https://github.com/LibreDWG/libredwg/issues/1356) — duplicate handles in
 the emitted DXF (1150 of them in `sedapar`, unchanged by #1363). IngeCAD works
-around it with `formats/dwg_bridge.py::_dedupe_handles`.
+around it with `formats/dwg_bridge.py::_repair_handles`.
 
 Verified with `make check` 270 PASS / 0 FAIL, the 146 upstream DWGs re-converted
 identically, a 190-drawing corpus sweep going `OK` 160 → 172 and `NO_OUTPUT`
