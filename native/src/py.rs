@@ -17,6 +17,11 @@ extern "C" {
     pub fn PyTuple_New(n: isize) -> P;
     pub fn PyTuple_SetItem(t: P, i: isize, item: P) -> c_int;
     pub fn PyTuple_GetItem(t: P, i: isize) -> P;
+    pub fn PyTuple_Size(t: P) -> isize;
+    pub fn PyDict_New() -> P;
+    pub fn PyDict_SetItem(d: P, key: P, value: P) -> c_int;
+    pub fn PyBytes_AsStringAndSize(o: P, s: *mut *mut c_char, n: *mut isize) -> c_int;
+    pub fn PyLong_AsLongLong(o: P) -> c_longlong;
     pub fn PyLong_FromLongLong(v: c_longlong) -> P;
     pub fn PyFloat_FromDouble(v: f64) -> P;
     pub fn PyBytes_FromStringAndSize(s: *const c_char, n: isize) -> P;
@@ -30,6 +35,13 @@ extern "C" {
     pub fn PyBool_FromLong(v: std::os::raw::c_long) -> P;
     pub fn PyEval_SaveThread() -> *mut c_void;
     pub fn PyEval_RestoreThread(state: *mut c_void);
+}
+
+/// The bytes of a bytes object, for as long as it lives.
+pub unsafe fn bytes<'a>(o: P) -> Option<&'a [u8]> {
+    let (mut s, mut n) = (std::ptr::null_mut(), 0);
+    if PyBytes_AsStringAndSize(o, &mut s, &mut n) < 0 { return None; }
+    Some(std::slice::from_raw_parts(s as *const u8, n as usize))
 }
 
 /// An owned reference; NULL is an error Python already knows about.

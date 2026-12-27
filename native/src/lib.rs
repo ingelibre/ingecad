@@ -11,5 +11,5 @@ mod tags;
 /// uses no other number.
 #[no_mangle]
 pub extern "C" fn ingecad_native_abi() -> i32 {
-    2
+    3
 }

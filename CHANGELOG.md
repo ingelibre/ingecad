@@ -5,8 +5,10 @@
 - **DWG files open sooner**: the repairs a converted drawing needs are made in
   one pass, five times faster. A 5 MB drawing loads in 2.4 s instead of 2.9.
   One double-clicked with IngeCAD closed is converted while the window comes up.
-  And the file is now read by a small library written in Rust, four times as
-  fast at that step; whatever it does not recognise goes the way it always did.
+  And the file is now read by a small library written in Rust, which also
+  finishes the lines, polylines, circles, texts and other plain objects by
+  itself; whatever it does not recognise goes the way it always did. All in
+  all, that same drawing now loads in about 1 s.
 - **Drawings are prepared for the screen sooner**: hatch patterns are
   computed by the same Rust library, ten times as fast, and a block's plain
   lines are no longer copied one by one before being drawn. A 5 MB site plan

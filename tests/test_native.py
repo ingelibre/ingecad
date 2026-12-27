@@ -162,3 +162,162 @@ def test_the_library_is_optional(tmp_path, monkeypatch):
     assert native._load() is None
     monkeypatch.setitem(os.environ, "INGECAD_NATIVE", "0")
     assert native._load() is None
+
+
+# -- entities the library finishes by itself ---------------------------------
+
+HEAD = [(0, "SECTION"), (2, "HEADER"), (9, "$ACADVER"), (1, "AC1015"), (0, "ENDSEC"),
+        (0, "SECTION"), (2, "ENTITIES")]
+TAIL = [(0, "ENDSEC"), (0, "EOF")]
+LINE = [(0, "LINE"), (5, "A1"), (330, "1F"), (100, "AcDbEntity"), (8, "MURO"), (62, 3),
+        (100, "AcDbLine"), (10, 1), (20, 2), (30, 3), (11, 4), (21, 5), (31, 6)]
+POLY = [(0, "LWPOLYLINE"), (5, "A2"), (330, "1F"), (100, "AcDbEntity"), (8, "MURO"),
+        (100, "AcDbPolyline"), (90, 2), (70, 1), (43, 0.5),
+        (10, 1), (20, 2), (40, 0.1), (41, 0.2), (42, -1), (10, 3), (20, 4), (210, 0),
+        (220, 0), (230, -1)]
+
+
+def _with(entity, after, *extra):
+    """``entity`` with tags put in after the first one of group ``after``."""
+    at = [code for code, _ in entity].index(after) + 1
+    return entity[:at] + list(extra) + entity[at:]
+
+
+def _state(value):
+    """All an object holds, types included."""
+    import numpy as np
+
+    if isinstance(value, np.ndarray):
+        return str(value.dtype), value.shape, value.tolist(), value.flags.owndata
+    if hasattr(value, "values") and hasattr(value, "VERTEX_SIZE"):
+        return type(value), _state(value.values)
+    if isinstance(value, (list, tuple)):
+        return type(value), [_state(v) for v in value]
+    if hasattr(value, "dxf"):
+        return type(value), value.dxf.handle
+    if hasattr(value, "data") and not isinstance(value, (str, bytes)):
+        return type(value), _state(value.data)
+    return type(value), repr(value) if " at 0x" not in repr(value) else ""
+
+
+def _entities(data: bytes):
+    doc = native.read_dxf(data, "cp1252")
+    if doc is None:
+        return None
+    found = []
+    for e in doc.entitydb.values():
+        assert e.doc is doc and e.dxf._entity is e
+        found.append((type(e), sorted((k, _state(v)) for k, v in vars(e.dxf).items()
+                                      if k != "_entity"),
+                      {k: _state(v) for k, v in vars(e).items() if k not in ("doc", "dxf")}))
+    return found
+
+
+def _both_ways(data: bytes, monkeypatch):
+    """How many entities the library finished; they are ezdxf's own."""
+    finished = []
+    real = native._finished
+    monkeypatch.setattr(native, "_finished",
+                        lambda item, doc: finished.append(item) or real(item, doc))
+    ours = _entities(data)
+    monkeypatch.setattr(native, "_known", ())        # no plans: ezdxf loads them
+    count = len(finished)
+    theirs = _entities(data)
+    assert ours == theirs and ours
+    assert len(finished) == count
+    return count
+
+
+@compiled
+def test_every_plain_type_is_the_entity_ezdxf_loads(tmp_path, monkeypatch):
+    doc = ezdxf.new("R2000", setup=True)
+    doc.blocks.new("B").add_line((0, 0), (1, 1))
+    msp = doc.modelspace()
+    look = {"layer": "Ñ", "color": 3, "linetype": "DASHED", "ltscale": 2.5,
+            "true_color": 0x123456, "lineweight": 35, "invisible": 1}
+    msp.add_line((1, 2, 3), (4, 5, 6), dxfattribs=look)
+    msp.add_point((1, 2), dxfattribs=look)
+    msp.add_circle((1, 2, 3), 4, dxfattribs={**look, "extrusion": (0, 0, -1)})
+    msp.add_arc((1, 2), 4, 10, 200, dxfattribs={"thickness": 2})
+    msp.add_ellipse((1, 2), (3, 0), 0.5)
+    msp.add_text("Área 50 %%c", dxfattribs={"height": 2, "rotation": 30})
+    msp.add_solid([(0, 0), (1, 0), (0, 1), (1, 1)])
+    msp.add_trace([(0, 0), (1, 0), (0, 1), (1, 1)])
+    msp.add_3dface([(0, 0), (1, 0), (0, 1), (1, 1)])
+    msp.add_blockref("B", (5, 5), dxfattribs={"xscale": -2, "rotation": 45})
+    msp.add_blockref("B", (5, 5)).add_attrib("T", "x", (1, 1))
+    msp.add_polyline2d([(0, 0, 0.5), (3, 4, 0)], format="xyb", close=True)
+    msp.add_polyline3d([(0, 0, 1), (3, 4, 5)])
+    msp.add_polyface_mesh() if hasattr(msp, "add_polyface_mesh") else None
+    msp.add_polymesh((3, 3))
+    msp.add_lwpolyline([(0, 0, 0.1, 0.2, 1), (3, 4)], dxfattribs=look, close=True)
+    path = tmp_path / "a.dxf"
+    doc.saveas(path)
+    finished = _both_ways(path.read_bytes(), monkeypatch)
+    assert finished >= 15 and len(native._plans()) == 0      # both ways were taken
+
+
+@compiled
+@pytest.mark.parametrize("entity, plain", [
+    (LINE, True),
+    (_with(LINE, 8, (8, "OTRA"), (999, "comment")), True),            # the last one counts
+    ([t for t in LINE if t[0] not in (30, 31)], True),                # points without z
+    (_with(LINE, 5, (102, "{ACAD_REACTORS"), (330, "2A"), (102, "}")), False),
+    (_with(LINE, 5, (102, "{ACAD_XDICTIONARY"), (360, "2A"), (102, "}")), False),
+    (LINE + [(1001, "ACAD"), (1000, "x"), (1070, 5)], False),
+    (LINE + [(101, "Embedded Object"), (70, 1)], False),
+    ([t for t in LINE if t[0] != 5], False),                          # no handle
+    ([t for t in LINE if t[0] != 330], True),                         # no owner
+    (_with(LINE, 5, (5, "B7")), False),                               # two handles
+    ([t for t in LINE if t[0] != 100], False),                        # as in R12
+    (POLY, True),
+    (_with(POLY, 100, (92, 4), (310, "00FF00FF")), False),            # a proxy graphic
+    (_with(POLY, 100, (160, 4), (310, "00FF00FF")), False),
+    (_with(POLY, 330, (67, 1)), False),                               # out of its subclass
+    (_with(POLY, 90, (40, 9), (42, 9)), True),                        # before any point
+    (_with(POLY, 90, (6, "CONTINUOUS")), False),                      # to be recovered
+    (_with(POLY, 90, (91, 7)), False),                                # vertex identifiers
+    ([t for t in POLY if t[0] not in (10, 20, 40, 41, 42)], False),   # no points
+])
+def test_what_is_not_plain_is_left_to_ezdxf(entity, plain, monkeypatch):
+    data = rows(*HEAD, *entity, *TAIL)
+    assert _both_ways(data, monkeypatch) == plain
+
+
+@compiled
+@pytest.mark.parametrize("head", [
+    [(c, "AC1009" if v == "AC1015" else v) for c, v in HEAD],
+    [t for t in HEAD if t[0] not in (9, 1)],                          # no version: R12
+])
+def test_an_r12_file_is_left_to_ezdxf(head, monkeypatch):
+    assert _both_ways(rows(*head, *LINE, *TAIL), monkeypatch) == 0
+
+
+@compiled
+def test_a_header_after_the_entities_is_pythons_turn():
+    data = rows(*HEAD, *LINE, (0, "ENDSEC"), *HEAD[:5], (0, "EOF"))
+    assert native.dxf_tag_groups(data, "cp1252", native._plans()) is None
+    assert native.dxf_tag_groups(data, "cp1252")
+
+
+@compiled
+def test_finished_entities_do_not_leak():
+    import gc
+
+    data = rows(*HEAD, *(LINE + POLY) * 50, *TAIL)
+    plans = native._plans()
+    native.dxf_tag_groups(data, "cp1252", plans)
+
+    def counted():
+        gc.collect()
+        return [sys.getrefcount(o) for p in plans for o in (p[1], *(n[1] for n in p[2][0][1]))]
+
+    import sys
+    before = counted()
+    blocks = sys.getallocatedblocks()
+    for _ in range(5):
+        items = native.dxf_tag_groups(data, "cp1252", plans)
+        assert sum(type(i) is tuple for i in items) == 100
+        del items
+    assert counted() == before
+    assert abs(sys.getallocatedblocks() - blocks) < 100

@@ -25,7 +25,7 @@ from core import paths
 logger = logging.getLogger("ingecad")
 
 #: What the functions below expect; `ingecad_native_abi` in native/src/lib.rs.
-ABI = 2
+ABI = 3
 
 _UNTRIED = object()
 _library = _UNTRIED
@@ -61,7 +61,7 @@ def _load() -> Optional[ctypes.PyDLL]:
         found.ingecad_load_tags.restype = ctypes.py_object
         found.ingecad_load_tags.argtypes = [
             ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p,
-            ctypes.py_object, ctypes.py_object]
+            ctypes.py_object, ctypes.py_object, ctypes.py_object]
         # numbers in, numbers out: the same file, called with the GIL released
         numbers = ctypes.CDLL(str(path))
         doubles, size = ctypes.POINTER(ctypes.c_double), ctypes.c_size_t
@@ -79,14 +79,18 @@ def _load() -> Optional[ctypes.PyDLL]:
     return found
 
 
-def dxf_tag_groups(data: bytes, encoding: str) -> Optional[list]:
+def dxf_tag_groups(data: bytes, encoding: str, plans: tuple = ()) -> Optional[list]:
     """The text of a DXF as ezdxf's compiled tags, one ``Tags`` per structure
     tag: ``list(group_tags(tag_compiler(ascii_tags_loader(stream))))`` for a
-    stream opened with ``encoding`` and ``errors="surrogateescape"``."""
+    stream opened with ``encoding`` and ``errors="surrogateescape"``.
+
+    With ``plans`` (:func:`_plans`), the plain entities of those types come as
+    ``(class, attributes[, points])`` instead."""
     found = library()
     if found is None:
         return None
     from ezdxf.lldxf.tags import Tags
+    from ezdxf.math import Vec3
     from ezdxf.lldxf.types import DXFBinaryTag, DXFTag, DXFVertex
 
     if DXFTag.__slots__ != ("_code", "_value"):
@@ -95,8 +99,93 @@ def dxf_tag_groups(data: bytes, encoding: str) -> Optional[list]:
     groups: list = []
     done = found.ingecad_load_tags(
         data, len(data), None if utf8 else encoding.encode("ascii"),
-        (DXFTag, DXFVertex, DXFBinaryTag, Tags), groups)
+        (DXFTag, DXFVertex, DXFBinaryTag, Tags, Vec3), plans, groups)
     return groups if done else None
+
+
+#: Entity types that load nothing but attributes, each through ezdxf's
+#: ``simple_dxfattribs_loader``. (What some do for R12 files besides does not
+#: matter: those files get no plans.)
+_SIMPLE = ("LINE", "POINT", "CIRCLE", "ARC", "ELLIPSE", "INSERT", "TEXT",
+           "SOLID", "TRACE", "3DFACE", "POLYLINE", "VERTEX", "SEQEND")
+_CODES = 1072
+_known: Optional[tuple] = None
+
+
+class _Asked(Exception):
+    pass
+
+
+def _simple_mapping(cls) -> dict:
+    """The group codes ``cls`` loads its attributes by: what it hands to
+    ``simple_dxfattribs_loader``, asked rather than copied from ezdxf."""
+    from ezdxf.entities.dxfns import SubclassProcessor
+    from ezdxf.lldxf.extendedtags import ExtendedTags
+
+    class Asking(SubclassProcessor):
+        def simple_dxfattribs_loader(self, dxf, group_code_mapping):
+            raise _Asked(group_code_mapping)
+
+    tags = ExtendedTags.from_text(f"0\n{cls.DXFTYPE}\n5\nFF\n100\nAcDbEntity\n")
+    try:
+        cls().load_dxf_attribs(Asking(tags, "AC1015"))
+    except _Asked as answer:
+        return answer.args[0]
+    raise LookupError(cls.DXFTYPE)
+
+
+def _plans() -> tuple:
+    """What the library needs to know of the entity types it may finish by
+    itself: ``(name, class, tables)``. A table says what a group code is:
+    an attribute, nothing (0) or a reason to leave the entity alone (1)."""
+    global _known
+    if _known is not None:
+        return _known
+    from ezdxf.entities import factory
+    from ezdxf.entities.dxfgfx import acdb_entity_group_codes
+    from ezdxf.entities.lwpolyline import acdb_lwpolyline_group_codes
+
+    def table(mapping: dict, others: int) -> tuple:
+        flags = bytearray([others]) * _CODES
+        names = []
+        for code, name in mapping.items():
+            if isinstance(name, str) and not name.startswith("*"):
+                names.append((code, sys.intern(name)))
+            elif isinstance(name, str):
+                flags[code] = 0              # a callback: not stored
+        return bytes(flags), tuple(names)
+
+    try:
+        plans = [(name.encode(), factory.cls(name),
+                  (table(_simple_mapping(factory.cls(name)), 0),))
+                 for name in _SIMPLE]
+        # its two subclasses load apart, and an unknown code has a sequel
+        # there: a proxy graphic, a misplaced attribute to recover
+        graphic, sequel = table(acdb_entity_group_codes, 1), bytearray()
+        sequel[:] = graphic[0]
+        for code in (92, 160, 310):
+            sequel[code] = 1
+        names = tuple(n for n in graphic[1] if n[0] not in (92, 160, 310))
+        plans.append((b"LWPOLYLINE", factory.cls("LWPOLYLINE"),
+                      ((bytes(sequel), names), table(acdb_lwpolyline_group_codes, 1))))
+        _known = tuple(plans)
+    except Exception as exc:                 # noqa: BLE001 - another ezdxf
+        logger.warning("entities are loaded by ezdxf alone: %r", exc)
+        _known = ()
+    return _known
+
+
+def _finished(item: tuple, doc):
+    """The entity ezdxf's ``factory.load`` makes, from the library's item."""
+    entity = item[0]()
+    entity.doc = doc
+    entity.dxf.__dict__.update(item[1])
+    if len(item) == 3:
+        import numpy as np
+
+        entity.lwpoints.values = np.frombuffer(
+            item[2], dtype=np.float64).reshape(-1, 5).copy()
+    return entity.cast() if hasattr(entity, "cast") else entity
 
 
 class _Grouped:
@@ -120,14 +209,24 @@ def _teach_loader() -> None:
             return iter(tags.groups)
         return original(tags, *args, **kwargs)
 
+    load_entities = loader.load_dxf_entities
+
+    def load_dxf_entities(entities, doc=None):
+        for entity in entities:
+            if type(entity) is tuple:
+                yield _finished(entity, doc)
+            else:
+                yield from load_entities((entity,), doc)
+
     group_tags._ingecad_patch = True
     loader.group_tags = group_tags
+    loader.load_dxf_entities = load_dxf_entities
 
 
 def read_dxf(data: bytes, encoding: str):
     """``ezdxf.read`` of a text DXF, or None when it is Python's turn. A file
     that is broken is Python's turn too: it raises what it always raised."""
-    groups = dxf_tag_groups(data, encoding)
+    groups = dxf_tag_groups(data, encoding, _plans())
     if groups is None:
         return None
     from ezdxf.document import Drawing
