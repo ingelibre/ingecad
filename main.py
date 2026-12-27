@@ -287,6 +287,12 @@ def main() -> int:
     instance = single_instance.claim([str(d) for d in drawings])
     if instance is None:
         return 0
+    first_dwg = next((d for d in drawings if d.suffix.lower() == ".dwg"), None)
+    if first_dwg is not None:
+        # the converter works while the window is being built
+        from formats.dwg_bridge import convert_ahead
+
+        convert_ahead(first_dwg)
 
     from views.main_window import MainWindow
 

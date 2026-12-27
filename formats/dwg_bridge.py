@@ -14,6 +14,7 @@ support arrives with LibreDWG Track L progress (no proprietary satellite).
 """
 from __future__ import annotations
 
+import atexit
 import shutil
 import subprocess
 import tempfile
@@ -239,9 +240,84 @@ def dwg_to_dxf(dwg_path: Path) -> Path:
     encoding is a known gotcha family (skp2dae), so the *output* side stays
     plain even when the input drawing name carries accents.
     """
-    out_dxf = _convert_dwg(dwg_path)
+    out_dxf = _converted_ahead(dwg_path) or _convert_dwg(dwg_path)
     _repair_handles(out_dxf)
     return out_dxf
+
+
+#: The conversion started before anything asked for it: (what the DWG was
+#: then, the process, its DXF), or None.
+_ahead: Optional[tuple] = None
+
+
+def _identity(path: Path) -> tuple:
+    stat = path.stat()
+    return str(path.resolve()), stat.st_mtime_ns, stat.st_size
+
+
+def convert_ahead(dwg_path: Path) -> None:
+    """Start converting a DWG that is about to be opened, and return.
+
+    A double-clicked drawing waits for the window to be built before it is
+    opened, and the converter is another process: it can work meanwhile.
+    :func:`dwg_to_dxf` picks the result up if the file is still the same.
+    Never an error: whatever goes wrong here, the usual conversion follows
+    and reports it. A bare process, no thread: a collection in a Python
+    thread may destroy Qt objects off the GUI's (core.gc_guard).
+    """
+    global _ahead
+    tool = find_dwg2dxf()
+    if tool is None or _ahead is not None:
+        return
+    folder = None
+    try:
+        identity = _identity(Path(dwg_path))
+        folder = Path(tempfile.mkdtemp(prefix="ingecad-dwg-"))
+        out_dxf = folder / "converted.dxf"
+        process = subprocess.Popen(
+            [str(tool), "-y", "-o", str(out_dxf), str(dwg_path)],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, **quiet_process())
+    except OSError:
+        if folder is not None:
+            shutil.rmtree(folder, ignore_errors=True)
+        return
+    _ahead = identity, process, out_dxf
+    atexit.register(_drop_ahead)
+
+
+def _drop_ahead() -> None:
+    """Stop and forget a conversion nobody collected."""
+    global _ahead
+    if _ahead is None:
+        return
+    _identity_then, process, out_dxf = _ahead
+    _ahead = None
+    if process.poll() is None:
+        process.kill()
+        process.wait()
+    _discard_temp_dxf(out_dxf)
+
+
+def _converted_ahead(dwg_path: Path) -> Optional[Path]:
+    """The DXF :func:`convert_ahead` made of this very file, once done; None
+    if it did not, it failed, or the file changed since."""
+    global _ahead
+    if _ahead is None:
+        return None
+    identity, process, out_dxf = _ahead
+    try:
+        if _identity(Path(dwg_path)) != identity:
+            return None                       # another drawing: it may be next
+        process.wait(timeout=_TIMEOUT)
+        # a non-zero exit is no verdict (see _run); a killed process is
+        if process.returncode >= 0 and out_dxf.stat().st_size > 0:
+            _ahead = None
+            return out_dxf
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    _drop_ahead()
+    return None
 
 
 def _convert_dwg(dwg_path: Path) -> Path:

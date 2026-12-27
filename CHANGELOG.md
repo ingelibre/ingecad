@@ -4,6 +4,7 @@
 
 - **DWG files open sooner**: the repairs a converted drawing needs are made in
   one pass, five times faster. A 5 MB drawing loads in 2.4 s instead of 2.9.
+  One double-clicked with IngeCAD closed is converted while the window comes up.
 - **A faster Flatpak**: it brings its own optimised Python, and its files come
   compiled instead of being compiled again at every start. The window is up
   in a little over half the time, and a big drawing opens about a quarter

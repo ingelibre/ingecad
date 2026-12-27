@@ -348,3 +348,50 @@ def test_verify_dwg_names_the_errors_in_the_users_language(tmp_path, monkeypatch
     assert "«MLINE no lines» (×3)" in warning
     assert warning.index("MLINE") < warning.index("TABLE")
     assert warning.endswith(" y 1 más")
+
+
+# -- the conversion started ahead of the window -------------------------------
+
+
+@pytest.fixture
+def ahead(tmp_path, monkeypatch):
+    """A real DWG, and the folders conversions leave in their own temp."""
+    if not dwg_bridge.find_dwg2dxf() or not dwg_bridge.find_dxf2dwg():
+        pytest.skip("LibreDWG not available")
+    temp = tmp_path / "temp"
+    temp.mkdir()
+    dwg = tmp_path / "plan.dwg"
+    dwg_bridge.dxf_to_dwg(_dxf_with(5, tmp_path / "plan.dxf"), dwg)
+    monkeypatch.setattr(dwg_bridge.tempfile, "tempdir", str(temp))
+    monkeypatch.setattr(dwg_bridge, "_ahead", None)
+    yield dwg, lambda: list(temp.glob("ingecad-dwg-*"))
+    dwg_bridge._drop_ahead()
+
+
+def test_a_dwg_converted_ahead_is_not_converted_again(ahead, monkeypatch):
+    dwg, folders = ahead
+    dwg_bridge.convert_ahead(dwg)
+    monkeypatch.setattr(dwg_bridge, "_convert_dwg",
+                        lambda p: pytest.fail("converted twice"))
+    assert len(dwg_bridge.load_dwg(dwg).doc.modelspace()) == 5
+    assert folders() == [] and dwg_bridge._ahead is None
+
+
+def test_a_dwg_changed_after_the_early_start_is_converted_anew(ahead, tmp_path):
+    dwg, folders = ahead
+    dwg_bridge.convert_ahead(dwg)
+    dwg_bridge._ahead[1].wait()
+    dwg_bridge.dxf_to_dwg(_dxf_with(9, tmp_path / "more.dxf"), dwg)
+    assert len(dwg_bridge.load_dwg(dwg).doc.modelspace()) == 9
+    dwg_bridge._drop_ahead()                  # what leaving the program does
+    assert folders() == []
+
+
+def test_a_failed_early_conversion_falls_back_to_the_usual_one(ahead):
+    dwg, folders = ahead
+    dwg_bridge.convert_ahead(dwg)
+    _identity, process, out_dxf = dwg_bridge._ahead
+    process.wait()
+    out_dxf.unlink()
+    assert len(dwg_bridge.load_dwg(dwg).doc.modelspace()) == 5
+    assert folders() == []
