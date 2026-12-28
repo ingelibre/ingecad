@@ -5,45 +5,30 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-
 ROOT = Path(__file__).resolve().parent.parent
 
 
-@pytest.fixture
-def letters(monkeypatch):
-    """The names of the icons painted with a font, which each system has its
-    own of."""
-    from PySide6.QtGui import QPainter
-
-    from views import icons
-
-    found = set()
-    current = []
-
-    class Painter(QPainter):
-        def drawText(self, *args):
-            found.update(current)
-            return super().drawText(*args)
-
-    monkeypatch.setattr(icons, "QPainter", Painter)
-    for name, painter in icons._PAINTERS.items():
-        current[:] = [name]
-        painter()
-    monkeypatch.undo()
-    return found
-
-
-def test_the_table_is_what_the_icons_measure(qapp, letters):
+def test_the_table_is_what_the_icons_measure(qapp):
     from tools.measure_icons import measure
     from views.icon_fits import FITS
 
     now = measure()
     assert set(now) == set(FITS), "run tools/measure_icons.py"
-    stale = [key for key, fit in now.items() if key[0] not in letters
-             and any(abs(a - b) > 0.35 for a, b in zip(fit, FITS[key]))]
+    stale = [key for key, fit in now.items()
+             if any(abs(a - b) > 0.35 for a, b in zip(fit, FITS[key]))]
     assert not stale, f"run tools/measure_icons.py: {stale}"
-    assert len(letters) < len(FITS) / 4
+
+
+def test_icons_with_letters_are_measured_where_they_are_drawn(qapp):
+    """Each system has its own font: measured elsewhere, TEXT sat 1.25 off
+    centre."""
+    from tools.measure_icons import lettered
+    from views import icons
+    from views.icon_fits import FITS
+
+    letters = lettered()
+    assert "TEXT" in letters and len(letters) < len(icons._PAINTERS) / 4
+    assert not letters & {name for name, _width in FITS}
 
 
 def test_a_start_measures_no_icon_and_loads_no_network_code():
@@ -52,7 +37,12 @@ def test_a_start_measures_no_icon_and_loads_no_network_code():
         "from PySide6.QtWidgets import QApplication\n"
         "app = QApplication([])\n"
         "from views import icons\n"
-        "def measured(painter): raise SystemExit('measured an icon')\n"
+        "from tools.measure_icons import lettered\n"
+        "allowed = {icons._PAINTERS[name] for name in lettered()}\n"
+        "real = icons._measure_fit\n"
+        "def measured(painter):\n"
+        "    if painter not in allowed: raise SystemExit('measured an icon')\n"
+        "    return real(painter)\n"
         "icons._measure_fit = measured\n"
         "from views.main_window import MainWindow\n"
         "window = MainWindow()\n"

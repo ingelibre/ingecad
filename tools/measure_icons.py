@@ -4,6 +4,9 @@
 """Write views/icon_fits.py: run it after drawing or changing an icon.
 
     QT_QPA_PLATFORM=offscreen venv/bin/python tools/measure_icons.py
+
+Icons painted with letters are left out: each system has its own font, so the
+program measures those where it runs.
 """
 from __future__ import annotations
 
@@ -22,18 +25,43 @@ FITS = {
 '''
 
 
+def lettered() -> set:
+    """The names of the icons painted with a font."""
+    from PySide6.QtGui import QPainter
+
+    from views import icons
+
+    found, current = set(), []
+
+    class Painter(QPainter):
+        def drawText(self, *args):
+            found.update(current)
+            return super().drawText(*args)
+
+    was, icons.QPainter = icons.QPainter, Painter
+    try:
+        for name, painter in icons._PAINTERS.items():
+            current[:] = [name]
+            painter()
+    finally:
+        icons.QPainter = was
+    return found
+
+
 def measure() -> dict:
     """{(name, line width): (scale, dx, dy)} for both themes."""
     from views import icons, theme
 
     out = {}
+    letters = lettered()
     was = theme.is_dark
     try:
         for dark in (True, False):
             theme.is_dark = lambda name=None, dark=dark: dark
             for name, painter in icons._PAINTERS.items():
-                out[name, icons._stroke()] = tuple(
-                    round(float(v), 4) for v in icons._measure_fit(painter))
+                if name not in letters:
+                    out[name, icons._stroke()] = tuple(
+                        round(float(v), 4) for v in icons._measure_fit(painter))
     finally:
         theme.is_dark = was
     return out
