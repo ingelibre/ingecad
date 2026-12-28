@@ -7412,6 +7412,10 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         previous = document.dxf_2000
         if dxf_2000 is not None:
             document.dxf_2000 = dxf_2000
+        if not self._may_lose_solids(document, path):
+            document.dxf_2000 = previous
+            self.command_line.echo(tr("Not saved"))
+            return False
         try:
             result = self._save_off_the_ui_thread(path, version, background)
         except Exception as exc:
@@ -7430,6 +7434,33 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
             return True
         self._report_saved(document, path, *result, replaced)
         return True
+
+    def _may_lose_solids(self, document, path: Path) -> bool:
+        """Ask before writing a file without the solids of the drawing: over
+        the original there is no way back. Asked once for each file."""
+        lost = document.solids_lost_in(path)
+        if not lost or path in document.solids_let_go:
+            return True
+        if not self._ask_to_lose_solids(path, lost):
+            return False
+        document.solids_let_go.add(path)
+        return True
+
+    def _ask_to_lose_solids(self, path: Path, lost: int) -> bool:
+        text = tr("This drawing has {count} 3D solids, regions or surfaces "
+                  "that IngeCAD cannot save. {name} will be written without "
+                  "them.", count=lost, name=path.name)
+        if path.exists():
+            text += "\n\n" + tr(
+                "To keep the original whole, cancel and use Save As with "
+                "another name.")
+        box = QMessageBox(QMessageBox.Warning, tr("Save Drawing"), text,
+                          QMessageBox.Cancel, self)
+        save = box.addButton(tr("Save Without Them"),
+                             QMessageBox.DestructiveRole)
+        box.setDefaultButton(QMessageBox.Cancel)
+        box.exec()
+        return box.clickedButton() is save
 
     def _report_save_failed(self, path: Path, exc: Exception) -> None:
         from core.safe_save import FileInUse

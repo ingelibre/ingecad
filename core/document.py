@@ -69,6 +69,9 @@ class Document:
         self.blocks_revision = 0
         #: Saved as DXF 2000 (#147): Save goes on writing that format.
         self.dxf_2000 = False
+        #: Files the user agreed to write without the solids that cannot be
+        #: saved (see solids_lost_in): asked once for each.
+        self.solids_let_go: set[Path] = set()
         #: The last PLOT dialog settings per layout name, for the session:
         #: the dialog reopens as it was left, the way AutoCAD's does.
         self.plot_settings: dict[str, dict] = {}
@@ -220,6 +223,20 @@ class Document:
         engine, warnings = self.prepare_save(path, version)()
         self.saved_to(path)
         return engine, warnings
+
+    def solids_lost_in(self, path: Path) -> int:
+        """How many solids, regions and surfaces a save to ``path`` would
+        leave out. A drawing of 2013 or later keeps their shape in a data
+        store LibreDWG does not read, so they come empty from its DWG; and
+        one that came whole from a DXF has it in a form (SAB) an R2000 file
+        does not take. ezdxf skips, without a word, what has no shape."""
+        from ezdxf.entities import Body
+
+        r2000 = Path(path).suffix.lower() == ".dwg" or self.dxf_2000
+        binary = not r2000 and self.doc.dxfversion >= "AC1027"
+        return sum(1 for block in self.doc.blocks for entity in block
+                   if isinstance(entity, Body)
+                   and not (entity.sab if binary else entity.sat))
 
     def prepare_save(self, path: Path, version: str = "r2000"):
         """The part of a save that READS the drawing, done now, on the

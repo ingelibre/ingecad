@@ -595,6 +595,10 @@ def _write_copy(host, target: Path) -> list[str]:
         raise ToolError(f"could not write {target}: {exc}") from None
     finally:
         document.doc.filename = keep
+    lost = document.solids_lost_in(target)
+    if lost:
+        warnings = [*warnings, f"{lost} 3D solids, regions or surfaces were "
+                    "left out: IngeCAD cannot save them"]
     return warnings
 
 
