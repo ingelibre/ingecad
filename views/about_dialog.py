@@ -99,6 +99,13 @@ CONTRIBUTORS = [
      "Simplified Chinese translation of the interface and the "
      "plug-ins.",
      "https://github.com/xubaocai"),
+    ("csg99999",
+     "Traditional Chinese translation of the interface and the "
+     "plug-ins.",
+     "https://github.com/csg99999"),
+    ("Fvbmikael",
+     "Asked for a way to walk through the layers.",
+     "https://github.com/Fvbmikael"),
     ("Prida Takon",
      "Thai translation of the interface.",
      "https://github.com/PRIDA-TAKON"),

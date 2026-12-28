@@ -1,19 +1,16 @@
 # Changelog
 
-## Unreleased
+## v0.8.3 — 2026-12-28
 
-- **Embedded pictures and tables are shown**: a photo pasted into a drawing, a
-  coat of arms, a spreadsheet table or a paragraph used to leave an empty
-  hole, on screen and on paper. IngeCAD now draws the picture each of these
-  objects carries, in the model, on the sheets and in the PDF; it can be picked,
-  moved, copied, turned, scaled by its corners and undone, and is saved as it
-  came. One whose picture cannot be read shows its frame with a cross.
-- **An edited object keeps its place in the draw order at once**: what had been
-  sent to the back came out over, or under, the wrong lines for a couple of
-  seconds after each edit, until the drawing was redrawn.
-- **Moving a selection with the raw objects of other civil programs in it no
-  longer fails half-way**: they stay where they are, the rest moves, and the
-  command says so.
+**Large drawings open three to five times faster, and their photos are there.**
+Measured on Linux with three real plans against 0.8.2.1: a 5 MB one opens in
+1.8 s instead of 8.8 and is saved in 1.5 s instead of 5.5. Photos, coats of
+arms and tables embedded in a drawing, which left an empty hole, now show on
+screen and in the PDF. And a drawing saved as DWG keeps much more of what it
+carried.
+
+### Speed
+
 - **DWG files open sooner**: the repairs a converted drawing needs are made in
   one pass, five times faster. A 5 MB drawing loads in 2.4 s instead of 2.9.
   On Linux, one double-clicked with IngeCAD closed is converted, read and drawn
@@ -39,27 +36,6 @@
   building plan of 11 000 objects seen through fourteen viewports takes 2 s
   instead of 7.5 where a single process does the work, as on Windows, and 1.2
   instead of 1.9 on Linux.
-- **On Windows, a double-clicked drawing is prepared while the program
-  starts**, as on Linux: a second process converts, reads and draws it as the
-  window comes up.
-- **Closing the window while a drawing was still opening** could leave the
-  program running with no window on Windows.
-- **Object snap leaves out what is not on screen**: objects on a layer that is
-  off or frozen, inside blocks and external references too (#181).
-- **The welcome window no longer stalls** while it makes the pictures of the
-  recent drawings: another process draws them, behind everything else.
-- **The pictures of the recent drawings are the right way up**: those of
-  drawings that carry no preview of their own were upside down.
-- **The window comes up sooner**: the icons are no longer measured at every
-  start, network code is loaded only when something is fetched, the plugins
-  come compiled, and on Windows the graphics driver loads alongside.
-- **On Windows, the DWG converters write their files in large blocks**
-  instead of line by line.
-- **Objects can be selected sooner after opening or editing a large drawing**:
-  what a click or a window finds is worked out five times faster on those same
-  drawings (0.5 s instead of 2.7 and 4.7), because the outline of a block is
-  measured once and not once per insert. Contour lines and the objects of
-  other civil programs gain the most.
 - **Editing a whole drawing shows at once**: moving, rotating, scaling, copying
   or erasing thousands of objects, and undoing or redoing it, shows the result
   in the time it takes to change the drawing. Rotating an 8 000-object plan
@@ -76,22 +52,43 @@
   drawing, and makes and checks the DWG while you go on. "Saved" shows when the
   file is on the disk. Closing the drawing or the program, or saving again,
   waits for it; if it fails you are told, and the drawing counts as unsaved.
-- **Multileaders in a DWG**: one drawn in a new drawing was lost when it was
-  saved as DWG. Those of a plan in a recent format lost their scale and the
-  angle of their text.
-- **IngeCAD asks before a save that would lose 3D solids.** Those of a drawing
-  of 2013 or later cannot be saved, nor can its regions and surfaces: they
-  used to disappear from the file without a word. Now you can cancel and
-  keep the original.
-- **It also asks before a save that would leave the objects of a civil design
-  program as mere graphics**: survey points, surfaces, alignments and the like
-  are still seen, but that program can no longer edit them.
-- **Table styles keep their settings in a DWG**: those of a plan of 2010 or
-  later lost the margins, the text style and height and the borders.
+- **Objects can be selected sooner after opening or editing a large drawing**:
+  what a click or a window finds is worked out five times faster on those same
+  drawings (0.5 s instead of 2.7 and 4.7), because the outline of a block is
+  measured once and not once per insert. Contour lines and the objects of
+  other civil programs gain the most.
+- **The window comes up sooner**: the icons are no longer measured at every
+  start, network code is loaded only when something is fetched, the plugins
+  come compiled, and on Windows the graphics driver loads alongside.
+- **On Windows, a double-clicked drawing is prepared while the program
+  starts**, as on Linux: a second process converts, reads and draws it as the
+  window comes up.
+- **On Windows, the DWG converters write their files in large blocks**
+  instead of line by line.
+- **The welcome window no longer stalls** while it makes the pictures of the
+  recent drawings: another process draws them, behind everything else.
+- **A faster Flatpak**: it brings its own optimised Python, and its files come
+  compiled instead of being compiled again at every start. The window is up
+  in a little over half the time, and a big drawing opens about a quarter
+  sooner. The download grows by some 25 MB.
+
+### More faithful DWG files
+
+- **Drawings saved as DWG open in other CAD programs without errors**: one with
+  parametric constraints was refused as damaged, and every numbered block
+  (each dimension has one), associative hatch and layer with a true colour was
+  an error of the other program's check. A 5 MB plan went from 486 errors to
+  22. Constraints are not kept in the DWG, whose format has none; the geometry
+  is. The grips of dynamic blocks no longer lose their position.
 - **Dynamic blocks are saved whole in a DWG**: their parameters, such as a
   rotation, a stretch or a list of visible states, were lost, and the block
   stopped being dynamic in other CAD programs. Only the tables of a lookup
   are still left out.
+- **Multileaders in a DWG**: one drawn in a new drawing was lost when it was
+  saved as DWG. Those of a plan in a recent format lost their scale and the
+  angle of their text.
+- **Table styles keep their settings in a DWG**: those of a plan of 2010 or
+  later lost the margins, the text style and height and the borders.
 - **The data other programs keep in a drawing** (extension records) is saved
   whole in a DWG. Some of it was dropped, and plans of recent versions were
   then refused as damaged.
@@ -100,31 +97,52 @@
   program refused the drawing; the vertical text styles, saved as something
   else; and the fields of a plan in a recent format, so that a sheet number
   no longer updated.
-- **Drawings saved as DWG open in other CAD programs without errors**: one with
-  parametric constraints was refused as damaged, and every numbered block
-  (each dimension has one), associative hatch and layer with a true colour was
-  an error of the other program's check. A 5 MB plan went from 486 errors to
-  22. Constraints are not kept in the DWG, whose format has none; the geometry
-  is. The grips of dynamic blocks no longer lose their position.
-- **A drawing whose dimension style names a missing arrow block, text style or
-  linetype can be saved.** It opened, and every attempt to save it failed.
-- **A drawing whose list of annotation scales names one that is not in the file
-  is shown**: it opened as an empty sheet.
-- **A faster Flatpak**: it brings its own optimised Python, and its files come
-  compiled instead of being compiled again at every start. The window is up
-  in a little over half the time, and a big drawing opens about a quarter
-  sooner. The download grows by some 25 MB.
-- **Sharp text in the Flatpak on every monitor.** It follows the desktop's
-  font smoothing now; the sandbox had subpixel smoothing off, and the text
-  looked blurred on a monitor at 100 %.
+- **IngeCAD asks before a save that would lose 3D solids.** Those of a drawing
+  of 2013 or later cannot be saved, nor can its regions and surfaces: they
+  used to disappear from the file without a word. Now you can cancel and
+  keep the original.
+- **It also asks before a save that would leave the objects of a civil design
+  program as mere graphics**: survey points, surfaces, alignments and the like
+  are still seen, but that program can no longer edit them.
+
+### New
+
+- **Embedded pictures and tables are shown**: a photo pasted into a drawing, a
+  coat of arms, a spreadsheet table or a paragraph used to leave an empty
+  hole, on screen and on paper. IngeCAD now draws the picture each of these
+  objects carries, in the model, on the sheets and in the PDF; it can be picked,
+  moved, copied, turned, scaled by its corners and undone, and is saved as it
+  came. One whose picture cannot be read shows its frame with a cross.
 - **LAYWALK, to look at a drawing layer by layer** (Format > Layer Tools >
   Layer Walk): a window lists the layers and the drawing shows only the ones
   you select, while zoom and pan go on working. Double-click a layer to keep
   it always shown, filter the list with `*`, or click an object to see its
   layer. Closing the window puts every layer back; clear "Restore on exit"
   to keep what you see, in one undo step (#184).
+- **Object snap leaves out what is not on screen**: objects on a layer that is
+  off or frozen, inside blocks and external references too (#181).
 - **Traditional Chinese** (#183): the interface and the Roads, Terrain and
   Topography plugins.
+
+### Fixed
+
+- **Closing the window while a drawing was still opening** could leave the
+  program running with no window on Windows.
+- **The pictures of the recent drawings are the right way up**: those of
+  drawings that carry no preview of their own were upside down.
+- **An edited object keeps its place in the draw order at once**: what had been
+  sent to the back came out over, or under, the wrong lines for a couple of
+  seconds after each edit, until the drawing was redrawn.
+- **Moving a selection with the raw objects of other civil programs in it no
+  longer fails half-way**: they stay where they are, the rest moves, and the
+  command says so.
+- **A drawing whose dimension style names a missing arrow block, text style or
+  linetype can be saved.** It opened, and every attempt to save it failed.
+- **A drawing whose list of annotation scales names one that is not in the file
+  is shown**: it opened as an empty sheet.
+- **Sharp text in the Flatpak on every monitor.** It follows the desktop's
+  font smoothing now; the sandbox had subpixel smoothing off, and the text
+  looked blurred on a monitor at 100 %.
 
 ## v0.8.2.1 — 2026-12-24
 

@@ -33,13 +33,16 @@ With contributions from (Help ▸ About IngeCAD rolls the same list):
   stephenboullion — asked for toolbars that stay hidden (#107).
   Jozsef — the AppImage that would not start (#20).
   Urkoh00 — the third level of the plug-in contract (#151, #155), SNAPANG
-      (#135), and fixes to undo, the command line and the reading of map
-      files (#136, #152, #154, #162, #163, #175, #180).
+      (#135), and fixes to undo, the command line, object snap on hidden
+      layers and the reading of map files (#136, #152, #154, #162, #163,
+      #175, #180, #181).
   Alfonso J. Carrillo Sánchez (maxQtu) — Arquitectura, the architecture
       extension in the catalog; the report that fixed plotting in UTM
       coordinates.
   jgraciar — Spanish (Spain) translation (#169).
   XuBaocai — Simplified Chinese translation (#148).
+  csg99999 — Traditional Chinese translation (#183).
+  Fvbmikael — asked for a way to walk through the layers (#184).
   Prida Takon (PRIDA-TAKON) — Thai translation (#130).
   BoneNI — Lao translation (#124).
   Pralav Singh (pralav-25) — the first Hindi strings (#158) and the icons
