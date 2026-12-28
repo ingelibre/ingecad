@@ -280,6 +280,18 @@ def test_a_record_keeps_all_its_data(tmp_path):
     assert tags == data
 
 
+def _dwg_log(path) -> str:
+    """What the DWG has inside, which its DXF does not always show."""
+    import subprocess
+
+    dwgread = find_dxf2dwg().with_name(
+        find_dxf2dwg().name.replace("dxf2dwg", "dwgread"))
+    if not dwgread.exists():
+        pytest.skip("dwgread is not bundled")
+    return subprocess.run([str(dwgread), "-v4", str(path)],
+                          capture_output=True).stderr.decode("latin-1")
+
+
 def _object_class(doc, name, cpp_class_name):
     doc.classes.register(DXFClass.new(doc=doc, dxfattribs={
         "name": name, "cpp_class_name": cpp_class_name,
@@ -355,3 +367,45 @@ def test_the_history_of_a_lost_solid_goes_with_it(tmp_path):
     assert kept[1] <= handles
     # and the drawing on the screen still has them
     assert kept[0] <= {o.dxf.handle for o in doc.objects}
+
+
+@needs_libredwg
+def test_a_style_names_the_application_of_its_data(tmp_path):
+    """The name of a style's TrueType font is data of the application ACAD,
+    listed after the styles: it was given a fixed handle, a linetype's in
+    some drawings, and the name was lost."""
+    doc = ezdxf.new("R2018")
+    doc.modelspace().add_line((0, 0), (1, 1))
+    style = doc.styles.add("NOTES", font="GOTHIC.TTF")
+    style.set_xdata("ACAD", [(1000, "Century Gothic"), (1071, 34)])
+    path = tmp_path / "style.dwg"
+    back = _saved_and_back(doc, path)
+    log = _dwg_log(path)
+    owner = doc.appids.get("ACAD").dxf.handle
+    assert f"EED[0] handle: 5.1.{owner}" in log
+    xdata = back.styles.get("NOTES").get_xdata("ACAD")
+    assert (1000, "Century Gothic") in [(t.code, t.value) for t in xdata]
+
+
+@needs_libredwg
+def test_a_scale_action_ends_with_its_unknown_byte(tmp_path):
+    """Without that byte the classic CAD refuses the whole drawing. No DXF
+    shows it: the records are compared in the DWG itself, by their size."""
+    doc = ezdxf.new("R2018")
+    doc.modelspace().add_line((0, 0), (1, 1))
+    _object_class(doc, "BLOCKSCALEACTION", "AcDbBlockScaleAction")
+    _raw_object(
+        doc, "BLOCKSCALEACTION", doc.rootdict.dxf.handle,
+        (100, "AcDbEvalExpr"), (90, 1), (98, 33), (99, 155),
+        (100, "AcDbBlockElement"), (300, "S"), (98, 33), (99, 155), (1071, 0),
+        (100, "AcDbBlockAction"), (70, 0), (71, 0), (1010, (0.0, 0.0, 0.0)),
+        (100, "AcDbBlockActionWithBasePt"), (92, 1), (93, 1),
+        (301, "X"), (302, "Y"), (1011, (0.0, 0.0, 0.0)), (280, 0),
+        (1012, (0.0, 0.0, 0.0)),
+        (100, "AcDbBlockScaleAction"), (94, 1), (95, 1), (96, 1),
+        (303, "Scale"), (304, "XScale"), (305, "YScale"))
+    path = tmp_path / "scale.dwg"
+    _saved_and_back(doc, path)
+    log = _dwg_log(path)
+    record = log[log.index("Decode object BLOCKSCALEACTION"):]
+    assert "unknown_rc" in record[:record.index("Object number")]

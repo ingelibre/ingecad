@@ -1692,3 +1692,154 @@ index 9aa0492..d0481ff 100644
        comma = strrchr (_buf, '.');
        if (0 && comma) // reduce precision
          {
+--- a/src/in_dxf.c
++++ b/src/in_dxf.c
+@@ -1920,6 +1920,14 @@
+   if (_obj->DIMALTF == 0.0)
+     _obj->DIMALTF = 25.4;
+ 
++  SINCE (R_2000b)
++  {
++    // not in a DXF, and AutoCAD's AUDIT rejects 0
++    _obj->unit1_ratio = 412148564080.0;
++    _obj->unit2_ratio = _obj->unit3_ratio = _obj->unit4_ratio = 1.0;
++    if (!_obj->unit1_name)
++      _obj->unit1_name = dwg_add_u8_input (dwg, "m");
++  }
+   VERSIONS (R_13, R_14)
+   {
+     _obj->unit1_ratio = 412148564080.0; // m to ??
+@@ -2428,14 +2436,8 @@
+           return;
+         }
+       // ACAD is 5.1.12 in files AutoCAD writes, but not in every DXF
+-      // (ezdxf puts it at 2A): trust the APPID table when it has one.
+-      if (strEQc (pair->value.s.ptr, "ACAD")
+-          && !dwg_find_tablehandle_silent (dwg, "ACAD", "APPID"))
+-        {
+-          dwg_add_handle (&eed[i].handle, 5, 0x12, NULL);
+-          LOG_TRACE ("handle: 5.1.12 [H] for APPID.%s\n", pair->value.s.ptr);
+-        }
+-      else
++      // (ezdxf puts it at 2A): trust the APPID table, which comes after the
++      // LAYER and STYLE ones, and take 5.1.12 only when it has none.
+         {
+           // search name in APPID table (if already added)
+           BITCODE_H hdl;
+@@ -6235,7 +6237,8 @@
+         return NULL;                                                          \
+       }
+ 
+-  while (pair != NULL && pair->code != 0)
++  // up to the next object, or the EED of this one
++  while (pair != NULL && pair->code != 0 && pair->code < 1000)
+     {
+       switch (pair->code)
+         {
+@@ -10132,7 +10135,7 @@
+ {
+   Dwg_Data *dwg = obj->parent;
+   Dxf_Pair *pair;
+-  pair = add_BlockAction_ConnectionPts (obj, dat, 2, 1, 96, 305);
++  pair = add_BlockAction_ConnectionPts (obj, dat, 2, 1, 94, 303);
+   if (pair)
+     return pair;
+   return NULL;
+@@ -16696,8 +16699,8 @@
+                 {
+                   // for the unknown subfields: 7, 140, ...
+                   pair = add_TABLESTYLE (obj, dat, pair);
+-                  // returns with 0
+-                  if (pair && pair->code == 0)
++                  // returns with 0 or the EED
++                  if (pair && (pair->code == 0 || pair->code >= 1000))
+                     goto start_loop;
+                 }
+               else if (obj->fixedtype == DWG_TYPE_TABLEGEOMETRY)
+@@ -18634,8 +18637,9 @@
+     {
+       char *name = eed_hdls->items[i].name;
+       BITCODE_H ref
+-          = dwg_find_tablehandle (dwg, eed_hdls->items[i].name, "APPID");
+-      if (ref)
++          = dwg_find_tablehandle_silent (dwg, eed_hdls->items[i].name,
++                                         "APPID");
++      if (ref || strEQc (name, "ACAD"))
+         {
+           // copy to eed[i].handle. need: objid + eed[i]
+           BITCODE_RL objid;
+@@ -18654,7 +18658,10 @@
+               LOG_ERROR ("Skip invalid postponed APPID eed[%d]", j);
+               continue;
+             }
+-          memcpy (&eed[j].handle, &ref->handleref, sizeof (Dwg_Handle));
++          if (ref)
++            memcpy (&eed[j].handle, &ref->handleref, sizeof (Dwg_Handle));
++          else
++            dwg_add_handle (&eed[j].handle, 5, 0x12, NULL);
+           eed[j].handle.code = 5;
+           LOG_TRACE (
+               "postponed %s[%d]->eed[%d].handle for APPID.%s => " FORMAT_H
+--- a/src/dwg2.spec
++++ b/src/dwg2.spec
+@@ -1048,7 +1048,14 @@
+ DWG_OBJECT (TABLESTYLE)
+   HANDLE_UNKNOWN_BITS;
+   SUBCLASS (AcDbTableStyle)
+-  UNTIL (R_2007) {
++  // a DXF of any version has the three rowstyles, the cell styles are in the
++  // CELLSTYLEMAP
++#ifdef IS_DXF
++#  define TABLESTYLE_ROWSTYLES_UNTIL R_AFTER
++#else
++#  define TABLESTYLE_ROWSTYLES_UNTIL R_2007
++#endif
++  UNTIL (TABLESTYLE_ROWSTYLES_UNTIL) {
+ #if defined IS_ENCODER || defined IS_DXF
+     // first, it sets the margins
+     if (dwg->header.from_version > R_2007)
+@@ -1104,7 +1111,7 @@
+ #endif
+   }
+ 
+-  UNTIL (R_2007) {
++  UNTIL (TABLESTYLE_ROWSTYLES_UNTIL) {
+     DECODER_OR_ENCODER {
+       _obj->data_rowstyle.parent = _obj;
+       _obj->title_rowstyle.parent = _obj;
+@@ -1117,6 +1124,7 @@
+   }
+   START_OBJECT_HANDLE_STREAM;
+ DWG_OBJECT_END
++#undef TABLESTYLE_ROWSTYLES_UNTIL
+ 
+ // pg.246 20.4.102 and TABLE
+ // added with r2008, backcompat with r2007
+@@ -3694,7 +3702,7 @@
+ DWG_OBJECT (BLOCKROTATEACTION)
+   AcDbBlockActionWithBasePt_fields; // lgtm[cpp/use-after-free] codeql[cpp/use-after-free]
+   SUBCLASS (AcDbBlockRotationAction);
+-  BlockAction_ConnectionPts (conn_pts, 2, 1, 94, 303);
++  BlockAction_ConnectionPts (conn_pts, 2, 1, 92, 301); // 94, 303
+   START_OBJECT_HANDLE_STREAM;
+ DWG_OBJECT_END
+ 
+@@ -3710,6 +3718,8 @@
+   // codes 94-96, 303-305 into conn_pts[2..4]; [0..1] are the two
+   // WithBasePt connection points. starting at 0 would overwrite them.
+   BlockAction_ConnectionPts (conn_pts, 2, 3, 92, 301);
++  // not in the DXF. Without it AutoCAD refuses the whole drawing
++  FIELD_RC (unknown_rc, 0);
+   START_OBJECT_HANDLE_STREAM;
+ DWG_OBJECT_END
+ 
+--- a/include/dwg.h
++++ b/include/dwg.h
+@@ -8833,6 +8833,7 @@
+ {
+   struct _dwg_object_object *parent;
+   BLOCKACTION_WITHBASEPT_fields(5);
++  BITCODE_RC unknown_rc; // always 0
+ } Dwg_Object_BLOCKSCALEACTION;
+ 
+ typedef struct _dwg_BLOCKSTRETCHACTION_handles {

@@ -57,6 +57,12 @@
 - **Multileaders in a DWG**: one drawn in a new drawing was lost when it was
   saved as DWG. Those of a plan in a recent format lost their scale and the
   angle of their text.
+- **IngeCAD asks before a save that would lose 3D solids.** Those of a drawing
+  of 2013 or later cannot be saved, nor can its regions and surfaces: they
+  used to disappear from the file without a word. Now you can cancel and
+  keep the original.
+- **Table styles keep their settings in a DWG**: those of a plan of 2010 or
+  later lost the margins, the text style and height and the borders.
 - **Dynamic blocks are saved whole in a DWG**: their parameters, such as a
   rotation, a stretch or a list of visible states, were lost, and the block
   stopped being dynamic in other CAD programs. Only the tables of a lookup

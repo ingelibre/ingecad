@@ -91,6 +91,15 @@ New, made necessary by what 0.15 does differently:
   went to the field of the same code in their base class; BLOCKARRAYACTION is
   read. `out_dxf.c` prints 17 digits near DBL_MAX and DBL_MIN, "no value" in
   these objects: with 16 they came back as infinity and nan.
+- **The byte a scale action lacked, and four more of AUDIT** (2026-12-28).
+  `dwg2.spec`: a BLOCKSCALEACTION ends with an RC, always 0, that no DXF
+  shows; without it the classic CAD refuses the drawing. A rotation action
+  has its connection in 94/303. A TABLESTYLE of 2010 or later goes to the DXF
+  as three rowstyles, as in every version: its cell styles were written, which
+  nothing read, and the table lost its margins, heights, text style and
+  borders. `in_dxf.c`: the EED of the application ACAD waits for the APPID
+  table instead of taking the handle 12h, a linetype's in some drawings; the
+  EED of a TABLESTYLE is read; and the header gets its four unit ratios.
 - **Embedded pictures were read and written a byte at a time** (2026-12-27).
   `VALUE_BINARY` called `fprintf ("%02X")` for each byte, 70% of the time of
   a 92 MB plan with 36 OLE photos: whole lines from a table now
