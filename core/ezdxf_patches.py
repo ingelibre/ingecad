@@ -57,6 +57,10 @@ def apply() -> None:
     _patch_clipping_node_cycles()
     _patch_concave_clip_away_from_the_edge()
     _patch_dimstyle_dangling_names()
+    _patch_image_clipping()
+    from core import ole
+
+    ole.install()
     from core import dxf_write
 
     dxf_write.install()
@@ -2176,3 +2180,36 @@ def _patch_linetype_dots() -> None:
     draw_line._ingecad_patch = True
     LinetypeStage2d.draw_line = draw_line
     LinetypeStage2d.draw_path = draw_path
+
+
+def _patch_image_clipping() -> None:
+    """A picture seen whole through a viewport is not masked.
+
+    ezdxf masks the pixels of every image a viewport shows, in place, even
+    those it shows whole: the picture an OLE object keeps (core.ole) would
+    end cut for every other view, and each viewport paid for its own copy.
+    """
+    from ezdxf.addons.drawing import pipeline
+
+    original = pipeline._mask_image
+    if getattr(original, "_ingecad_patch", False):
+        return
+
+    def _mask_image(image_data, outer_bounds) -> None:
+        if image_data.image.flags.writeable:
+            original(image_data, outer_bounds)
+            return
+        width, height = image_data.image_size()
+        if image_data.remove_outside:
+            points = [(p.x, p.y) for p in image_data.pixel_boundary_path.vertices()]
+            xs, ys = [p[0] for p in points], [p[1] for p in points]
+            area = abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in
+                           zip(points, points[1:] + points[:1]))) / 2.0
+            if min(xs) > -1e-3 and min(ys) > -1e-3 and max(xs) < width + 1e-3 \
+                    and max(ys) < height + 1e-3 and area > width * height - 0.5:
+                return
+        image_data.image = image_data.image.copy()
+        original(image_data, outer_bounds)
+
+    _mask_image._ingecad_patch = True
+    pipeline._mask_image = _mask_image

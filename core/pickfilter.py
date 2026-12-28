@@ -22,7 +22,8 @@ TYPE_LABEL = {
     "TEXT": "Text", "MTEXT": "MText", "INSERT": "Block Reference",
     "HATCH": "Hatch", "DIMENSION": "Dimension", "ARC_DIMENSION": "Dimension",
     "LEADER": "Leader", "MULTILEADER": "Multileader", "SPLINE": "Spline",
-    "IMAGE": "Raster Image", "VIEWPORT": "Viewport", "SOLID": "2D Solid",
+    "IMAGE": "Raster Image", "OLE2FRAME": "OLE Object",
+    "VIEWPORT": "Viewport", "SOLID": "2D Solid",
     "WIPEOUT": "Wipeout", "XLINE": "Construction Line", "RAY": "Ray",
     "TABLE": "Table", "ACAD_TABLE": "Table", "ATTDEF": "Attribute Definition",
 }

@@ -903,9 +903,13 @@ def _with_clip_boundaries(entities) -> list:
 
 def transformable(entity) -> bool:
     """Can ezdxf move, rotate or copy this object at all?"""
+    from ezdxf.entities import DXFTagStorage
     from ezdxf.entities.dxfgfx import DXFGraphic
 
-    return type(entity).transform is not DXFGraphic.transform
+    # the raw storage of a type it does not know (a Civil 3D object of a
+    # DXF) has a transform of its own, which only raises
+    return (type(entity).transform is not DXFGraphic.transform
+            and not isinstance(entity, DXFTagStorage))
 
 
 def _copy_or_none(entity):
@@ -921,7 +925,7 @@ def can_transform(entity, matrix) -> bool:
 
     A VIEWPORT has no angle of its own, so a rotation would have to deform
     its rectangle. And ezdxf cannot move or copy some objects at all -- a
-    Civil 3D proxy, an OLE object: before this, MOVE over a window that took
+    Civil 3D proxy: before this, MOVE over a window that took
     one raised half-way, leaving what it had moved moved and no undo. Such
     objects are left where they are and the command says so. Refusing up
     front keeps every command consistent -- what it transforms, it
@@ -3241,6 +3245,9 @@ def _restore_entity(entity, snapshot) -> None:
         reactor = getattr(snapshot, "_ingecad_reactor", None)
         if reactor:
             entity.dxf.image_def_reactor_handle = reactor
+    elif kind == "OLE2FRAME":
+        entity.acdb_ole2frame = type(snapshot.acdb_ole2frame)(
+            snapshot.acdb_ole2frame)
     elif kind == "POLYLINE":
         # its vertices are entities of their own: a MIRROR or STRETCH undo
         # put the POLYLINE back and left every vertex where the edit sent it

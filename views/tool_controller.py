@@ -22,6 +22,7 @@ from core import layouts as layout_ops
 from core.coords import (CoordinateError, ParsedPoint, is_direct_distance,
                          parse_point)
 from core.i18n import tr
+from core.ole import RASTERS
 from core.select import GeometryIndex, apply_grip_edit, entity_grips
 from core.snap import SnapEngine, SnapHit
 from render.backend import (_flatten_distance, build_scene_for_entities,
@@ -2114,9 +2115,9 @@ class ToolController(QObject):
                 if not isinstance(command, actions.AddEntityCommand):
                     # drawn entities reach the overlay via _draw_commands()
                     self._pending_render.extend(
-                        e for e in added if e.dxftype() != "IMAGE")
+                        e for e in added if e.dxftype() not in RASTERS)
                 self._refresh_overlay()
-                if any(e.dxftype() == "IMAGE" for e in added):
+                if any(e.dxftype() in RASTERS for e in added):
                     # a new raster has no quad, and the overlay never draws
                     # one: a pasted image stayed invisible until REGEN
                     self.window.regen_in_memory()
@@ -2200,7 +2201,7 @@ class ToolController(QObject):
             # and tessellate it twice on every refresh.
             fresh_image = False
             for entity in new_ents:
-                if entity.dxftype() == "IMAGE":
+                if entity.dxftype() in RASTERS:
                     # a MOVEd/ROTATEd image: its pixels are repositioned
                     # surgically. A fresh COPY has no quad yet, and the
                     # overlay never draws rasters (it would decode the file
@@ -2346,7 +2347,7 @@ class ToolController(QObject):
         # of the overlay also avoids decoding its file per refresh.
         synced = set()
         for e in touched:
-            if (e.is_alive and e.dxftype() == "IMAGE"
+            if (e.is_alive and e.dxftype() in RASTERS
                     and self._sync_image_quad(e)):
                 synced.add(id(e))
         alive = [e for e in touched
@@ -4310,7 +4311,7 @@ class ToolController(QObject):
         # the live entity rides the cheap 1-entity overlay each frame.
         self.window.viewport.hide_handles(
             [handle] + [h for h, _i, _r in self._grip_partners])
-        if entity.dxftype() == "IMAGE":
+        if entity.dxftype() in RASTERS:
             # hide_handles hides the frame AND the pixels; the pixels can
             # stay — the drag moves their quad surgically, no regen.
             self.window.viewport.show_image(handle)
@@ -4322,7 +4323,7 @@ class ToolController(QObject):
         the taken grip's spot. Not for a dimension's grips (their own
         commands re-render the dimension) nor an image's."""
         gx, gy, role, handle, _index = grip
-        if role.startswith("dim_") or entity.dxftype() == "IMAGE":
+        if role.startswith("dim_") or entity.dxftype() in RASTERS:
             return []
         tol = max(1e-9, 1e-6 * max(1.0, abs(gx), abs(gy)))
         out = []
@@ -4333,7 +4334,7 @@ class ToolController(QObject):
                 continue
             other = self.index.entity(h)
             if other is None or not other.is_alive \
-                    or other.dxftype() == "IMAGE":
+                    or other.dxftype() in RASTERS:
                 continue
             if any(p[0] == h for p in out):
                 continue                    # one grip per object
@@ -4420,7 +4421,7 @@ class ToolController(QObject):
                 other = self.index.entity(h)
                 if other is not None and other.is_alive:
                     apply_grip_edit(other, i, r, (wx, wy))
-            if entity.dxftype() == "IMAGE":
+            if entity.dxftype() in RASTERS:
                 # the pixels ride along live (6 quad vertices per frame) and
                 # the vector overlay is skipped: the frontend cannot draw an
                 # IMAGE without DECODING its file, which on a scanned sheet
@@ -4509,7 +4510,7 @@ class ToolController(QObject):
                 if other not in self._pending_render:
                     self._pending_render.append(other)
                 self._base_handles.discard(other.dxf.handle)
-            if entity.dxftype() == "IMAGE":
+            if entity.dxftype() in RASTERS:
                 # The pixels are already at their new place (the live quad);
                 # the frame catches up at the deferred merge. The entity
                 # stays OUT of the vector overlay: drawing an IMAGE through
@@ -4609,7 +4610,7 @@ class ToolController(QObject):
         entity = self.index.entity(self._grip_drag[0])
         if entity is None or not entity.is_alive:
             return []
-        if entity.dxftype() == "IMAGE":
+        if entity.dxftype() in RASTERS:
             # Never in the vector overlay: rendering an IMAGE decodes its
             # file, and the overlay built at grab time kept the OLD frame
             # on screen until the merge — the live quad is the feedback.

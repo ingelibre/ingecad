@@ -163,6 +163,10 @@ def _fork_and_merge(make_frontend, model, min_cost, processes, plan,
     # per job, and the worker drew a copy instead of what it inherited
     jobs = [plan(index, share) for index, share in enumerate(shares)]
 
+    from core import ole
+
+    pictures = ole.kept()                     # what every worker inherits
+
     def work(number):
         layout, only, model_share, paper, properties = jobs[number]
         if model_share is not None:
@@ -175,11 +179,18 @@ def _fork_and_merge(make_frontend, model, min_cost, processes, plan,
                                  layout_properties=properties)
         else:
             frontend.draw_layout(layout, layout_properties=properties)
+        for image in backend.images:
+            if id(image["pixels"]) in pictures:       # by name, not by value
+                image["pixels"] = id(image["pixels"])
         return backend.buckets, backend.images, backend.background, list(frontend.skipped)
 
     parts = forked.run(work, weights, processes, "regen", TIMEOUT_S)
     if parts is None:
         return None
+    for _buckets, images, _background, _notes in parts:
+        for image in images:
+            if isinstance(image["pixels"], int):
+                image["pixels"] = pictures[image["pixels"]]
     return _merge(make_frontend()[1], parts)
 
 

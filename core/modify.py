@@ -150,7 +150,7 @@ def _move_whole(entity, dx: float, dy: float) -> None:
 
     from core.actions import transformable
 
-    if transformable(entity):          # a proxy or an OLE object stays
+    if transformable(entity):          # a proxy stays
         transform_entity(entity, Matrix44.translate(dx, dy, 0))
 
 
@@ -228,7 +228,7 @@ class StretchCommand(Command):
     def __init__(self, entities, rects, dx: float, dy: float) -> None:
         from core.actions import transformable
 
-        # a proxy or an OLE object stays where it is (as _move_whole has
+        # a proxy stays where it is (as _move_whole has
         # it), and ezdxf cannot even copy one for the undo: a single Civil 3D
         # proxy in the crossing aborted the whole STRETCH
         self.entities = [e for e in entities if transformable(e)]

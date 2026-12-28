@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Embedded pictures and tables are shown**: a photo pasted into a drawing, a
+  coat of arms, a spreadsheet table or a paragraph used to leave an empty
+  hole, on screen and on paper. IngeCAD now draws the picture each of these
+  objects carries, in the model, on the sheets and in the PDF; it can be picked,
+  moved, copied, turned, scaled by its corners and undone, and is saved as it
+  came. One whose picture cannot be read shows its frame with a cross.
+- **Moving a selection with the raw objects of other civil programs in it no
+  longer fails half-way**: they stay where they are, the rest moves, and the
+  command says so.
 - **DWG files open sooner**: the repairs a converted drawing needs are made in
   one pass, five times faster. A 5 MB drawing loads in 2.4 s instead of 2.9.
   On Linux, one double-clicked with IngeCAD closed is converted, read and drawn

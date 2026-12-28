@@ -108,6 +108,9 @@ def scene(document):
         seen, picture = pickle.loads(found)
         if seen != _circumstances(document):
             return None
+        from core import ole
+
+        ole.find_pictures(document, picture)
         # what the regen would have left read: the referenced drawings
         from core import xrefs
 
@@ -275,6 +278,9 @@ def _draw(path: Path, send) -> None:
     picture = build_scene(document)
     import pickle
 
+    from core import ole
+
+    ole.name_pictures(document, picture)
     send(_SCENE, pickle.dumps((circumstances, picture), protocol=5))
 
 

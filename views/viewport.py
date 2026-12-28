@@ -273,6 +273,8 @@ class Viewport(QOpenGLWidget):
         self._scene_bufs: dict[str, tuple] = {}
         # Raster IMAGEs: [(texture, vao, vbo, group, handle)] per scene.
         self._image_bufs: list[tuple] = []
+        #: id(pixels) -> (texture, pixels): see _drop_textures
+        self._textures: dict = {}
         self._hidden_images: set = set()
         # Paper sheet of a layout tab (shadow + white sheet + margin dashes),
         # drawn under the geometry. Rebuilt with the scene buffers.
@@ -707,8 +709,8 @@ class Viewport(QOpenGLWidget):
                     vbo.destroy()
                     vao.destroy()
                 bufs.clear()
-            for tex, vao, vbo, _group, _handle in self._image_bufs:
-                tex.destroy()
+            self._drop_textures([])
+            for _tex, vao, vbo, _group, _handle in self._image_bufs:
                 vbo.destroy()
                 vao.destroy()
             self._image_bufs.clear()
@@ -739,11 +741,11 @@ class Viewport(QOpenGLWidget):
             vbo.destroy()
             vao.destroy()
         self._paper_bufs.clear()
-        for tex, vao, vbo, _group, _handle in self._image_bufs:
-            tex.destroy()
+        for _tex, vao, vbo, _group, _handle in self._image_bufs:
             vbo.destroy()
             vao.destroy()
         self._image_bufs.clear()
+        self._drop_textures(getattr(self._scene, "images", []))
         self._scene_dirty = False
         self._pending_hide.clear()  # a full upload carries any zeroed rgba
         if self._scene is None:
@@ -786,11 +788,19 @@ class Viewport(QOpenGLWidget):
             vbo.write(first * data.dtype.itemsize, raw, len(raw))
             vbo.release()
 
-    def _make_image_buf(self, image) -> tuple:
-        """Texture + quad VBO for one raster IMAGE (pos f32x2 + uv f32x2)."""
+    def _drop_textures(self, wanted) -> None:
+        """Forget the textures of pictures not in ``wanted``. The rest are
+        kept: a regen hands over the same embedded pictures (core.ole), and
+        sending dozens of photos to the card again would freeze each one."""
+        keep = {id(image.pixels) for image in wanted}
+        for key in [k for k in self._textures if k not in keep]:
+            self._textures.pop(key)[0].destroy()
+
+    @staticmethod
+    def _make_texture(source):
         from PySide6.QtOpenGL import QOpenGLTexture
 
-        pixels = np.ascontiguousarray(image.pixels)
+        pixels = np.ascontiguousarray(source)
         height, width = pixels.shape[:2]
         tex = QOpenGLTexture(QOpenGLTexture.Target2D)
         tex.create()
@@ -803,6 +813,15 @@ class Viewport(QOpenGLWidget):
                              QOpenGLTexture.Linear)
         tex.setWrapMode(QOpenGLTexture.ClampToEdge)
         tex.generateMipMaps()
+        return tex
+
+    def _make_image_buf(self, image) -> tuple:
+        """Texture + quad VBO for one raster (pos f32x2 + uv f32x2)."""
+        held = self._textures.get(id(image.pixels))
+        if held is None:
+            held = self._textures[id(image.pixels)] = (
+                self._make_texture(image.pixels), image.pixels)
+        tex = held[0]
 
         # The wcs transform maps pixel (0,0) to where the picture's BOTTOM
         # row belongs (ezdxf's own PyQt backend flips the array before

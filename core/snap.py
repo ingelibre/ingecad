@@ -213,7 +213,7 @@ class SnapEngine:
                 SnapEngine._spline(e, oid, curves, curve_o, targets, target_o)
             elif t == "VIEWPORT":
                 SnapEngine._viewport_frame(e, oid, segs, seg_o)
-            elif t in ("IMAGE", "WIPEOUT"):
+            elif t in ("IMAGE", "OLE2FRAME", "WIPEOUT"):
                 # its frame (the clip boundary when clipped): ENDpoints at
                 # the corners, MIDpoints, INTersections, PERpendicular...
                 frame = [(v.x, v.y) for v in e.boundary_path_wcs()]

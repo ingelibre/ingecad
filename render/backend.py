@@ -1384,6 +1384,28 @@ class TolerantFrontend(Frontend):
             self.ctx.pop_state()
         return backend.end_capture(saved)
 
+    def draw_ole2frame_entity(self, entity, properties) -> None:
+        """An embedded object: the picture it carries of itself, or its
+        frame with a cross when that picture cannot be read."""
+        from ezdxf.addons.drawing.backend import ImageData
+
+        from core import ole
+
+        points = ole.corners(entity)
+        if points is None:
+            return
+        pixels = ole.picture(entity)
+        if pixels is None:
+            a, b, c, d = (Vec2(p) for p in points)
+            self.pipeline.draw_solid_lines(
+                [(a, b), (b, c), (c, d), (d, a), (a, c), (b, d)], properties)
+            return
+        height, width = pixels.shape[:2]
+        self.pipeline.draw_image(ImageData(
+            image=pixels, transform=ole.pixel_matrix(entity, width, height),
+            pixel_boundary_path=BkPoints2d(Vec2.generate(
+                [(0, 0), (width, 0), (width, height), (0, height)]))), properties)
+
     def draw_entity(self, entity, properties) -> None:
         share = self._model_share
         if share is not None and not self._skip_share_check(entity):
@@ -1635,8 +1657,15 @@ def image_corners_wcs(entity, pixel_size) -> Optional[list]:
     if not w or not h:
         return None
     try:
-        m = entity.get_wcs_transform()
+        if entity.dxftype() == "OLE2FRAME":
+            from core import ole
+
+            m = ole.pixel_matrix(entity, w, h)
+        else:
+            m = entity.get_wcs_transform()
     except Exception:
+        return None
+    if m is None:
         return None
     return [(c.x, c.y) for c in
             (m.transform((x, y, 0.0))
@@ -1730,6 +1759,9 @@ def build_scene(document: Document, layout_name: str | None = None, *,
     from core import xrefs as _xrefs
 
     _xrefs.preload(document)
+    from core import ole as _ole
+
+    _ole.preload(document)
     # block references replay a recording of their block: the model only
     # (through a sheet's viewports too: the recording keys on the resolved
     # colours, which then are the paper's)

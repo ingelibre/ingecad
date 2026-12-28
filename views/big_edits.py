@@ -24,6 +24,7 @@ import math
 from PySide6.QtCore import QTimer
 
 from core import actions, aside
+from core.ole import RASTERS
 
 #: ERASEs whose picture is kept for their undo.
 KEPT_ERASES = 4
@@ -208,7 +209,7 @@ class BigEdits:
         apart = {id(e) for e in plan["redrawn"] + plan["rest"]}
         self._ride_overlay([c for s, c in zip(command.sources, copies)
                             if id(s) in apart])
-        if any(e.dxftype() == "IMAGE" for e in copies):
+        if any(e.dxftype() in RASTERS for e in copies):
             tools.window.regen_in_memory()    # a new raster has no quad yet
         if plan["shift"]:
             if tools.snap_engine is not None:
@@ -224,11 +225,11 @@ class BigEdits:
         pending = self.tools._pending_render
         there = {id(e) for e in pending}
         pending.extend(e for e in entities if id(e) not in there
-                       and e.is_alive and e.dxftype() != "IMAGE")
+                       and e.is_alive and e.dxftype() not in RASTERS)
 
     def _place_images(self, entities) -> None:
         tools = self.tools
-        if any(e.dxftype() == "IMAGE" and not tools._sync_image_quad(e)
+        if any(e.dxftype() in RASTERS and not tools._sync_image_quad(e)
                for e in entities if e.is_alive):
             tools.window.regen_in_memory()
 
@@ -295,7 +296,7 @@ class BigEdits:
         if viewport._scene is plan["in"]:
             viewport.unhide_handles(plan["ours"])
         elif plan["scene"] is not None and plan["look"] == window._scene_key(0) \
-                and not any(e.dxftype() == "IMAGE" for e in command.entities):
+                and not any(e.dxftype() in RASTERS for e in command.entities):
             # redrawn without them meanwhile
             self._record(command, {
                 "scene": plan["scene"], "sources": command.entities,

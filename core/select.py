@@ -49,8 +49,8 @@ PATH_TYPES = frozenset(
 #                             than the drawing. Blocks stay boxed on purpose.
 #   IMAGE/WIPEOUT/MLINE/...   rectangular by nature, or too rare to trace
 BOXED_TYPES = frozenset(
-    {"TEXT", "MTEXT", "ATTDEF", "ATTRIB", "INSERT", "IMAGE", "WIPEOUT",
-     "MLINE", "SHAPE", "VIEWPORT", "ACAD_PROXY_ENTITY"})
+    {"TEXT", "MTEXT", "ATTDEF", "ATTRIB", "INSERT", "IMAGE", "OLE2FRAME",
+     "WIPEOUT", "MLINE", "SHAPE", "VIEWPORT", "ACAD_PROXY_ENTITY"})
 
 # A pick index needs the shape, not the render: past this many segments a
 # curve is decimated evenly (an ellipse the size of a plan is still exact to
@@ -534,6 +534,13 @@ class GeometryIndex:
         that anchor -- where TEXT turns about (the alignment point once it
         is justified) and where MTEXT hangs from."""
         kind = e.dxftype()
+        if kind == "OLE2FRAME":
+            try:
+                quad = [(v.x, v.y) for v in e.boundary_path_wcs()[:4]]
+            except Exception:
+                return None
+            square = len({x for x, _y in quad}) == len({y for _x, y in quad}) == 2
+            return None if square or len(quad) < 4 else np.array(quad)
         if kind not in ("TEXT", "MTEXT", "ATTDEF", "ATTRIB"):
             return None
         e = GeometryIndex._as_shown(e)
@@ -1750,7 +1757,7 @@ def core_entity_grips(entity) -> list[tuple[float, float, str]]:
         for li, ni, vi in _mleader_vertices(entity):
             v = entity.context.leaders[li].lines[ni].vertices[vi]
             grips.append((v.x, v.y, "vertex"))
-    elif t == "IMAGE":
+    elif t in ("IMAGE", "OLE2FRAME"):
         # AutoCAD: four corner grips; dragging one scales the image.
         try:
             corners = list(entity.boundary_path_wcs())[:4]
@@ -1787,7 +1794,7 @@ def core_apply_grip_edit(entity, grip_index: int, role: str, new_point):
         # OCS to +Z first (same geometry, same grip list — entity_grips
         # reads WCS either way; the caller's snapshot undoes it).
         ocs.upright(entity)
-    if t == "IMAGE":
+    if t in ("IMAGE", "OLE2FRAME"):
         # Uniform scale about the OPPOSITE corner (aspect locked, like
         # AutoCAD's image grips): the drag point projects onto the diagonal
         # and the whole frame follows.
@@ -1806,6 +1813,13 @@ def core_apply_grip_edit(entity, grip_index: int, role: str, new_point):
         factor = ((nx - fixed.x) * dx + (ny - fixed.y) * dy) / length_sq
         if factor <= 0.01:
             return False              # collapsing/inverting: ignore the drop
+        if t == "OLE2FRAME":
+            from core import ole
+
+            ole.set_corners(entity, [(fixed.x + (c.x - fixed.x) * factor,
+                                      fixed.y + (c.y - fixed.y) * factor)
+                                     for c in corners])
+            return True
         ins = entity.dxf.insert
         entity.dxf.insert = (fixed.x + (ins.x - fixed.x) * factor,
                              fixed.y + (ins.y - fixed.y) * factor, 0)
