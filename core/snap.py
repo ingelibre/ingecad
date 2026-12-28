@@ -110,6 +110,12 @@ class SnapEngine:
         self._chunks = None
         self._owners: list[str] = []
         self._owner_ids: dict[str, int] = {}
+        #: the layer of each owner (upper case), and the visibility mask
+        #: built from it, kept until the hidden layers or the owners change
+        self._owner_layers: list[str] = []
+        self._layers_version = 0
+        self._mask_key = None
+        self._mask = None
         self._segs = np.empty((0, 4))     # x1 y1 x2 y2
         self._seg_oidx = np.empty(0, dtype=np.int32)
         self._seg_bounds = np.empty((0, 4))
@@ -133,13 +139,56 @@ class SnapEngine:
     def invalidate(self) -> None:
         self._dirty = True
 
-    def _intern(self, handle: str) -> int:
+    def _intern(self, handle: str, layer: str = "0") -> int:
+        layer = str(layer).upper()
         oid = self._owner_ids.get(handle)
         if oid is None:
             oid = len(self._owners)
             self._owners.append(handle)
             self._owner_ids[handle] = oid
+            self._owner_layers.append(layer)
+            self._layers_version += 1
+        elif self._owner_layers[oid] != layer:
+            self._owner_layers[oid] = layer          # moved to another layer
+            self._layers_version += 1
         return oid
+
+    # -- what the user can see ------------------------------------------------
+    def _hidden_layers(self) -> frozenset:
+        """Names (upper case) of the layers that are off or frozen."""
+        doc = getattr(self.document, "doc", self.document)
+        layers = getattr(doc, "layers", None)
+        if layers is None:
+            return frozenset()
+        return frozenset(layer.dxf.name.upper() for layer in layers
+                         if layer.is_off() or layer.is_frozen())
+
+    def _visible(self):
+        """Per owner id, True if it is on a layer that is on and thawed; None
+        when no layer is hidden (nothing to leave out).
+
+        What the user cannot see is not snapped to, as the pick already
+        refuses it (#97). Decided at query time, not when the cache is built:
+        the layer panel turns a layer on or off without rebuilding the
+        caches, so a layer turned back on snaps again at once."""
+        hidden = self._hidden_layers()
+        if not hidden:
+            return None
+        key = (hidden, self._layers_version)
+        if self._mask_key != key:
+            self._mask = np.fromiter(
+                (name not in hidden for name in self._owner_layers),
+                dtype=bool, count=len(self._owner_layers))
+            self._mask_key = key
+        return self._mask
+
+    @staticmethod
+    def _shown(visible, rows, oidx):
+        """``rows`` and ``oidx`` without the rows of hidden owners."""
+        if visible is None or not len(oidx):
+            return rows, oidx
+        keep = visible[oidx]
+        return rows[keep], oidx[keep]
 
     def _ids_of(self, handles) -> np.ndarray:
         ids = [self._owner_ids[h] for h in handles if h in self._owner_ids]
@@ -266,6 +315,9 @@ class SnapEngine:
         d = np.hypot(lines[:, 0] + t * lines[:, 2] - cx,
                      lines[:, 1] + t * lines[:, 3] - cy)
         near = d <= threshold
+        visible = self._visible()
+        if visible is not None and len(self._line_oidx):
+            near &= visible[self._line_oidx]
         return lines[near], self._line_oidx[near], t[near]
 
     @staticmethod
@@ -672,6 +724,8 @@ class SnapEngine:
         self._chunks = {key: [] for key in self._CHUNK_KEYS}
         self._owners = []
         self._owner_ids = {}
+        self._owner_layers = []
+        self._layers_version += 1
         segs: list = []
         seg_o: list = []
         circles: list = []
@@ -691,7 +745,7 @@ class SnapEngine:
         plain = PlainPolylines()
         for e in space:
             try:
-                oid = self._intern(e.dxf.handle)
+                oid = self._intern(e.dxf.handle, e.dxf.get("layer", "0"))
             except Exception:
                 continue
             # (a closed one also has a centre to snap to)
@@ -762,7 +816,7 @@ class SnapEngine:
         line_o: list = []
         for e in entities:
             try:
-                oid = self._intern(e.dxf.handle)
+                oid = self._intern(e.dxf.handle, e.dxf.get("layer", "0"))
             except Exception:
                 continue
             if e.dxftype() == "INSERT":
@@ -878,12 +932,15 @@ class SnapEngine:
             self._build()
         cx, cy = cursor
         best = None
+        visible = self._visible()
         segs = self._segs
         if len(segs):
             b = self._seg_bounds
-            segs = segs[(b[:, 0] - threshold <= cx) & (b[:, 2] + threshold >= cx)
-                        & (b[:, 1] - threshold <= cy)
-                        & (b[:, 3] + threshold >= cy)]
+            near = ((b[:, 0] - threshold <= cx) & (b[:, 2] + threshold >= cx)
+                    & (b[:, 1] - threshold <= cy) & (b[:, 3] + threshold >= cy))
+            if visible is not None:
+                near &= visible[self._seg_oidx]
+            segs = segs[near]
         if len(segs):
             for end, other in ((slice(2, 4), slice(0, 2)),
                                (slice(0, 2), slice(2, 4))):
@@ -897,7 +954,7 @@ class SnapEngine:
                             (e[i, 1] - o[i, 1]) / length[i])
                     best = (float(d[i]), ("line", (float(e[i, 0]),
                                                    float(e[i, 1])), unit))
-        arcs = self._arcs
+        arcs, _ = self._shown(visible, self._arcs, self._arc_oidx)
         if len(arcs):
             for col in (3, 4):
                 ex = arcs[:, 0] + arcs[:, 2] * np.cos(arcs[:, col])
@@ -926,6 +983,9 @@ class SnapEngine:
         b = self._seg_bounds
         near = ((b[:, 0] - threshold <= cx) & (b[:, 2] + threshold >= cx)
                 & (b[:, 1] - threshold <= cy) & (b[:, 3] + threshold >= cy))
+        visible = self._visible()
+        if visible is not None:
+            near &= visible[self._seg_oidx]
         segs = self._segs[near]
         if not len(segs):
             return None
@@ -987,13 +1047,15 @@ class SnapEngine:
             if best is None or key < best[0]:
                 best = (key, d, SnapHit(x, y, kind, circle=circle))
 
-        points = self._points
+        # Objects on a layer that is off or frozen are left out (see _visible).
+        visible = self._visible()
+        points, _ = self._shown(visible, self._points, self._point_oidx)
         # Circles and arcs whose box reaches the cursor: everything they
         # offer is their centre or lies on their rim.
-        circles, circle_oids = self._near_round(
-            self._circles, self._circle_oidx, cx, cy, threshold)
-        arcs, arc_oids = self._near_round(
-            self._arcs, self._arc_oidx, cx, cy, threshold)
+        circles, circle_oids = self._shown(visible, *self._near_round(
+            self._circles, self._circle_oidx, cx, cy, threshold))
+        arcs, arc_oids = self._shown(visible, *self._near_round(
+            self._arcs, self._arc_oidx, cx, cy, threshold))
 
         # ONE bounds pass selects the segments near the cursor; every snap
         # kind below works on those candidates only.
@@ -1003,8 +1065,8 @@ class SnapEngine:
             b = self._seg_bounds
             near = ((b[:, 0] - threshold <= cx) & (b[:, 2] + threshold >= cx)
                     & (b[:, 1] - threshold <= cy) & (b[:, 3] + threshold >= cy))
-            segs = self._segs[near]
-            seg_oids = self._seg_oidx[near]
+            segs, seg_oids = self._shown(
+                visible, self._segs[near], self._seg_oidx[near])
         if drawn:
             extra = np.asarray(drawn, dtype=float).reshape(-1, 4)
             lo_x = np.minimum(extra[:, 0], extra[:, 2])
@@ -1027,8 +1089,8 @@ class SnapEngine:
             b = self._curve_bounds
             near = ((b[:, 0] - threshold <= cx) & (b[:, 2] + threshold >= cx)
                     & (b[:, 1] - threshold <= cy) & (b[:, 3] + threshold >= cy))
-            curves = self._curves[near]
-            curve_oids = self._curve_oidx[near]
+            curves, curve_oids = self._shown(
+                visible, self._curves[near], self._curve_oidx[near])
         # Exact targets a curve owns (its ends, its midpoint, a centre, the
         # quadrants), already filtered to the cursor's reach.
         targets = np.empty((0, 3))
@@ -1036,6 +1098,8 @@ class SnapEngine:
             t = self._targets
             near = ((np.abs(t[:, 0] - cx) <= threshold)
                     & (np.abs(t[:, 1] - cy) <= threshold))
+            if visible is not None and len(self._target_oidx):
+                near &= visible[self._target_oidx]
             targets = t[near]
 
         def offer_targets(kind: str) -> None:
