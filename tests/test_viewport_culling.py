@@ -206,3 +206,83 @@ def test_zoom_extents_fits_a_twisted_viewport_too():
             px, py = layout_ops.model_to_paper(vp, x, y)
             assert x0 - 1e-6 <= px <= x1 + 1e-6 and y0 - 1e-6 <= py <= y1 + 1e-6, \
                 f"twist {twist}: corner {(x, y)} lands at {(px, py)} outside {(x0, y0, x1, y1)}"
+
+
+def _sheet_of_blocks():
+    """A row of blocks, a nested one and a text, seen by two viewports that
+    show the two ends of it."""
+    from core.document import Document
+
+    document = Document.new()
+    doc = document.doc
+    leaf = doc.blocks.new("LEAF")
+    leaf.add_line((0, 0), (4, 3))
+    leaf.add_circle((2, 2), 1)
+    tree = doc.blocks.new("TREE")
+    tree.add_blockref("LEAF", (1, 1), dxfattribs={"rotation": 30})
+    tree.add_lwpolyline([(0, 0), (5, 0, 0.4), (5, 5)], format="xyb")
+    msp = doc.modelspace()
+    for i in range(60):
+        msp.add_blockref("TREE" if i % 2 else "LEAF", (i * 20, 0),
+                         dxfattribs={"xscale": 1 + i % 3,
+                                     "yscale": 1 + i % 3, "rotation": i * 7})
+        msp.add_line((i * 20, 10), (i * 20 + 5, 12))
+    msp.add_text("END", height=3).set_placement((1180, 12))
+    sheet = doc.layouts.get("Layout1")
+    for x, centre in ((60, 20), (200, 1170)):
+        sheet.add_viewport(center=(x, 100), size=(100, 80),
+                           view_center_point=(centre, 5), view_height=60)
+    return document
+
+
+def _picture(scene) -> tuple:
+    return tuple((kind.data.tobytes(), len(kind.ranges)) for kind in
+                 (scene.lines, scene.thick, scene.triangles, scene.points))
+
+
+def test_what_is_out_of_view_is_dropped_before_anything_is_worked_out(
+        monkeypatch) -> None:
+    """A building plan of 11 000 objects and fourteen viewports: resolving
+    colour, layer and linetype of each object fourteen times, to drop nearly
+    all, and ezdxf expanding every block to measure it, were 5.4 of the 7.5
+    seconds of its sheet."""
+    from render import backend
+
+    document = _sheet_of_blocks()
+    model = {id(e) for e in document.doc.modelspace()}
+    resolved, measured = [], []
+    resolve = backend.TolerantRenderContext.resolve_all
+    monkeypatch.setattr(
+        backend.TolerantRenderContext, "resolve_all",
+        lambda self, e: resolved.append(id(e)) or resolve(self, e))
+    extents = backend.bbox.extents
+    monkeypatch.setattr(
+        backend.bbox, "extents",
+        lambda es, **k: measured.extend(
+            e.dxftype() for e in es) or extents(es, **k))
+    culled = _picture(backend.build_scene(document, "Layout1"))
+    assert 0 < sum(i in model for i in resolved) < 30     # of 121, twice
+    assert "INSERT" not in measured
+
+    # ... and the picture is the one of drawing it all and clipping
+    monkeypatch.setattr(backend, "_viewport_model_rect", lambda vp: None)
+    assert _picture(backend.build_scene(document, "Layout1")) == culled
+
+
+def test_an_annotative_object_out_of_view_is_left_to_the_drawing(
+        monkeypatch) -> None:
+    """Its size for the viewport's scale may lie where its own box is not."""
+    from core import annotative
+    from render import backend
+
+    document = _sheet_of_blocks()
+    text = document.doc.modelspace().query("TEXT").first
+    text.set_placement((600, 12))                         # seen by neither
+    monkeypatch.setattr(annotative, "is_annotative", lambda e: e is text)
+    resolved = []
+    resolve = backend.TolerantRenderContext.resolve_all
+    monkeypatch.setattr(
+        backend.TolerantRenderContext, "resolve_all",
+        lambda self, e: resolved.append(e) or resolve(self, e))
+    backend.build_scene(document, "Layout1")
+    assert resolved.count(text) == 2                      # one per viewport

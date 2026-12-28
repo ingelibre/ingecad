@@ -33,6 +33,14 @@
   4.2 where a single process does the work, as on Windows; a building plan
   1.6 s instead of 3.5, holding 700 MB instead of 1400. What is drawn is the
   same to the last decimal.
+- **Sheets with several viewports are drawn in a third of the time**: what a
+  viewport does not show is now set aside before anything is worked out for
+  it, and the blocks of the model are measured once and not once per insert. A
+  building plan of 11 000 objects seen through fourteen viewports takes 2 s
+  instead of 7.5 where a single process does the work, as on Windows, and 1.2
+  instead of 1.9 on Linux.
+- **On Windows, the DWG converters write their files in large blocks**
+  instead of line by line.
 - **Objects can be selected sooner after opening or editing a large drawing**:
   what a click or a window finds is worked out five times faster on those same
   drawings (0.5 s instead of 2.7 and 4.7), because the outline of a block is

@@ -1172,9 +1172,35 @@ class TolerantFrontend(Frontend):
         another colour, in one viewport kept its look inside every block."""
         saved, self.ctx = self.ctx, ctx
         try:
-            super().draw_entities_callback(ctx, entities)
+            super().draw_entities_callback(ctx, self._shown(entities))
         finally:
             self.ctx = saved
+
+    def _shown(self, entities):
+        """``entities`` without those :meth:`draw_entity` would drop for
+        being another worker's or outside the viewport: resolving their
+        colour, layer and linetype first, once per viewport, was half of
+        the regen of a sheet with fourteen."""
+        from core import annotative
+
+        share = self._model_share
+        for entity in entities:
+            try:
+                if (share is not None and entity.dxf.handle not in share
+                        and not self._skip_share_check(entity)):
+                    continue
+                if (self._vp_rect is not None
+                        # what is not seen is not worth measuring
+                        and (id(entity) in self._vp_boxes
+                             or not self._on_frozen_layer(
+                                 entity, entity.dxf.layer))
+                        and self._outside_viewport(entity)
+                        # an annotative one may lie elsewhere at this scale
+                        and not annotative.is_annotative(entity)):
+                    continue
+            except Exception:                 # noqa: BLE001 - draw_entity says
+                pass
+            yield entity
 
     def draw_viewport(self, vp) -> None:
         """Draw one viewport, skipping the model it does not show.
@@ -1256,18 +1282,35 @@ class TolerantFrontend(Frontend):
         key = id(entity)
         box = self._vp_boxes.get(key, False)
         if box is False:
-            try:
-                found = bbox.extents([entity], fast=True)
-                box = ((found.extmin.x, found.extmin.y,
-                        found.extmax.x, found.extmax.y)
-                       if found.has_data else None)
-            except Exception:
-                box = None
+            box = self._model_box(entity)
             self._vp_boxes[key] = box
         if box is None:
             return False        # unmeasurable: always draw
         x0, y0, x1, y1 = rect
         return box[2] < x0 or box[0] > x1 or box[3] < y0 or box[1] > y1
+
+    @staticmethod
+    def _model_box(entity) -> Optional[tuple]:
+        """(x0, y0, x1, y1) of what ``entity`` draws, or None. ezdxf expands
+        a block for every insert of it to tell: two thirds of the regen of a
+        sheet with fourteen viewports. Most are answered by moving the
+        outline of the block, measured once (core.block_box)."""
+        from core import block_box
+
+        quick = {"INSERT": block_box.insert_extents,
+                 "ACAD_PROXY_ENTITY": block_box.proxy_extents}
+        try:
+            ask = quick.get(entity.dxftype())
+            box = ask(entity) if ask is not None else None
+            if box is not None:
+                return box
+            found = bbox.extents([entity], fast=True)
+            if found.has_data:
+                return (found.extmin.x, found.extmin.y,
+                        found.extmax.x, found.extmax.y)
+        except Exception:                     # noqa: BLE001 - unmeasurable
+            pass
+        return None
 
     #: The host Document, when the caller has one: xref paths resolve
     #: against its folder and its UNLOADed names are honoured.
