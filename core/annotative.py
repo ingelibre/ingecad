@@ -81,7 +81,8 @@ def _subclass_tags(obj) -> list[list]:
 
 
 def scale_from_object(obj) -> Optional[Scale]:
-    if obj is None or obj.dxftype() != "SCALE":
+    # (an entry of the list whose object is not in the file is its handle)
+    if obj is None or isinstance(obj, str) or obj.dxftype() != "SCALE":
         return None
     values = {}
     for sub in _subclass_tags(obj):

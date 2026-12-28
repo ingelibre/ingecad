@@ -13,6 +13,7 @@ extern "C" {
     pub fn Py_IncRef(o: P);
     pub fn Py_DecRef(o: P);
     pub fn PyList_New(n: isize) -> P;
+    pub fn PyList_GetItem(list: P, i: isize) -> P;
     pub fn PyList_Append(list: P, item: P) -> c_int;
     pub fn PyTuple_New(n: isize) -> P;
     pub fn PyTuple_SetItem(t: P, i: isize, item: P) -> c_int;

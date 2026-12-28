@@ -250,3 +250,16 @@ def test_save_as_dwg_warns_only_for_scales_it_cannot_keep(tmp_path):
     assert not _survives_dwg(insert)
     text = plain.modelspace().add_text("x")
     assert _survives_dwg(text)
+
+
+def test_a_scale_that_is_not_in_the_file_does_not_blank_the_drawing(monkeypatch):
+    """A real plan names one by a handle nothing has: opening it failed."""
+    from core.document import Document
+    from render.backend import build_scene
+
+    doc = ezdxf.new("R2018")
+    doc.modelspace().add_line((0, 0), (1, 1))
+    scales = doc.rootdict.get("ACAD_SCALELIST") or doc.rootdict.add_new_dict("ACAD_SCALELIST")
+    scales._data["A0"] = "BADBAD"
+    monkeypatch.setattr(A, "current_scale", lambda d: A.find_scale(d, "1:50"))
+    assert len(build_scene(Document(doc), "Model").lines.positions())

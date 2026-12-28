@@ -30,6 +30,7 @@ from ezdxf.math.triangulation import mapbox_earcut_2d
 
 import logging
 
+from core import native
 from core.document import Document
 from render.batches import THIN_MAX_MM, Bucket, Scene, pack
 
@@ -204,10 +205,10 @@ class VertexBackend(Backend):
             dots = (dashes[:, 0] == dashes[:, 2]) & (dashes[:, 1] == dashes[:, 3])
             if dots.any():
                 at = dashes[dots, :2]
-                b.points.extend(at.ravel().tolist())
+                b.points.frombytes(at.tobytes())
                 b.points_owner.extend([self._handle] * len(at))
                 dashes = dashes[~dots]
-        b.lines.extend(dashes.ravel().tolist())
+        b.lines.frombytes(dashes.tobytes())
         b.lines_owner.extend([self._handle] * len(dashes))
 
     def _dot(self, b: Bucket, at: Vec2) -> None:
@@ -221,6 +222,11 @@ class VertexBackend(Backend):
 
     def draw_path(self, path: BkPath2d, properties: BackendProperties) -> None:
         b = self._bucket(properties)
+        segments = native.path_segments(path, self._flatten)
+        if segments is not None:
+            b.lines.frombytes(segments)
+            b.lines_owner.extend([self._handle] * (len(segments) // 32))
+            return
         prev: Vec2 | None = None
         for v in path.flattening(self._flatten):
             if prev is not None:
@@ -261,6 +267,16 @@ class VertexBackend(Backend):
         # paperspace viewport clipper explodes a multi-ring glyph into
         # sibling single-ring paths, and per-path nesting then filled the
         # O's counter solid on every layout tab.
+        paths = list(paths)
+        found = native.fill_paths(paths, self._flatten, 0.0) if self._kind != "T" \
+            else self._fill_glyphs(paths, properties)
+        if found is not None:
+            triangles, _heights, exteriors = found
+            if exteriors and triangles:
+                b = self._bucket(properties)
+                b.triangles.frombytes(triangles)
+                b.triangles_owner.extend([self._handle] * (len(triangles) // 48))
+            return
         rings: list[list] = []
         for path in paths:
             for sub in path.sub_paths():
@@ -311,6 +327,21 @@ class VertexBackend(Backend):
                 bucket.text_count += 1
         for exterior, holes in groups:
             self._fill(exterior, holes, properties)
+
+    def _fill_glyphs(self, paths, properties):
+        """native.fill_paths for text, which its bucket keeps the height of."""
+        if native.library() is None:
+            return None
+        key = (self._group, properties.layer, properties.color,
+               properties.lineweight, self._size, self._kind)
+        bucket = self.buckets.get(key)
+        found = native.fill_paths(
+            paths, self._flatten, bucket.text_height_sum if bucket else 0.0)
+        if found is not None and found[2]:
+            bucket = bucket or self._bucket(properties)
+            bucket.text_height_sum = found[1]
+            bucket.text_count += found[2]
+        return found
 
     def _fill_as(
         self,
@@ -423,7 +454,7 @@ class VertexBackend(Backend):
                 moved = np.empty_like(xy)
                 moved[:, 0] = x * cos_a - y * sin_a + dx
                 moved[:, 1] = x * sin_a + y * cos_a + dy
-                coords.extend(moved.ravel().tolist())
+                coords.frombytes(moved.tobytes())
                 owners.extend([handle] * (len(xy) // per))
             bucket.text_height_sum += template.text_height_sum
             bucket.text_count += template.text_count
@@ -764,19 +795,60 @@ class _PlainStrokes:
     mirrored or tilted placement -- is ezdxf's, as before.
     """
 
-    @classmethod
-    def of(cls, frontend, insert):
-        """For ``insert``, or None when all of it has to go ezdxf's way."""
+    @staticmethod
+    def _may(frontend) -> bool:
         pipeline = frontend.pipeline
         backend = pipeline.backend
         # a subclass may draw its own way; a later override may look at more
         # than the attributes a stroke is grouped by here
-        if (type(backend) is not VertexBackend or backend._kind
-                or pipeline.clipping_portal.is_active
-                or frontend._property_override_functions
-                != [frontend.override_properties, frontend._attmode_override]
-                or type(frontend).override_properties
-                is not Frontend.override_properties):
+        return not (type(backend) is not VertexBackend or backend._kind
+                    or pipeline.clipping_portal.is_active
+                    or frontend._property_override_functions
+                    != [frontend.override_properties, frontend._attmode_override]
+                    or type(frontend).override_properties
+                    is not Frontend.override_properties)
+
+    @classmethod
+    def among(cls, frontend, entities):
+        """``entities`` of a layout, short of the strokes: those are drawn
+        as they come by, each under its own handle."""
+        if not cls._may(frontend):
+            yield from entities
+            return
+        self = cls()
+        self._frontend, self._backend = frontend, frontend.pipeline.backend
+        self._place, self._buckets = None, {}
+        backend, hidden = self._backend, frontend.hidden_handles
+        groups = backend._order_groups
+        for entity in entities:
+            kind = type(entity)
+            if kind is Line:
+                draw = self._line
+            elif kind is LWPolyline:
+                draw = self._polyline
+            else:
+                yield entity
+                continue
+            handle = entity.dxf.handle
+            # (what hangs from it may make it another object: annotative)
+            if (handle is None or handle in hidden or entity.xdata is not None
+                    or entity.extension_dict is not None):
+                yield entity
+                continue
+            backend._handle, backend._group = handle, groups.get(handle, 0)
+            try:
+                drawn = draw(entity)
+            except Exception:                 # noqa: BLE001 - malformed
+                drawn = False
+            finally:
+                backend._handle, backend._group = None, 0
+            if not drawn:
+                yield entity
+
+    @classmethod
+    def of(cls, frontend, insert):
+        """For ``insert``, or None when all of it has to go ezdxf's way."""
+        if not cls._may(frontend):
             return None
         block = insert.block()
         if block is None:
@@ -787,7 +859,8 @@ class _PlainStrokes:
                 or not all(map(math.isfinite, m))):
             return None
         self = cls()
-        self._frontend, self._backend, self._block = frontend, backend, block
+        self._frontend, self._block = frontend, block
+        self._backend = frontend.pipeline.backend
         self._place = m[0], m[12], m[5], m[13]
         self._buckets = {}
         # Insert.matrix44 asks for the base point
@@ -832,9 +905,10 @@ class _PlainStrokes:
         if not properties:
             return properties is None
         b = self._backend._bucket(properties)
-        sx, dx, sy, dy = self._place
-        x0, y0 = start.x * sx + dx, start.y * sy + dy
-        x1, y1 = end.x * sx + dx, end.y * sy + dy
+        x0, y0, x1, y1 = start.x, start.y, end.x, end.y
+        if self._place is not None:
+            sx, dx, sy, dy = self._place
+            x0, y0, x1, y1 = x0 * sx + dx, y0 * sy + dy, x1 * sx + dx, y1 * sy + dy
         if x0 == x1 and y0 == y1 and b.lineweight <= THIN_MAX_MM:
             self._backend._dot(b, Vec2(x0, y0))
         else:
@@ -844,32 +918,35 @@ class _PlainStrokes:
 
     def _polyline(self, entity) -> bool:
         d = vars(entity.dxf)
-        rows = entity.lwpoints.values.tolist()     # x, y, widths, bulge
+        values = entity.lwpoints.values            # x, y, widths, bulge
         extrusion = d.get("extrusion")
         if (entity.proxy_graphic or d.get("const_width")
-                or any(r[2] or r[3] or r[4] for r in rows)
+                or values[:, 2:].any()
                 or (extrusion is not None and tuple(extrusion) != (0.0, 0.0, 1.0))):
             return False
         properties = self._bucket(entity)
         if not properties:
             return properties is None
-        if len(rows) < 2:
+        n = len(values)
+        if n < 2:
             return True                       # a single point draws nothing
-        sx, dx, sy, dy = self._place
-        xs = [r[0] * sx + dx for r in rows]
-        ys = [r[1] * sy + dy for r in rows]
-        x0, y0, x1, y1 = xs[0], ys[0], xs[-1], ys[-1]
+        line = np.empty((n + 1, 2))
+        line[:n] = values[:, :2]
+        if self._place is not None:
+            sx, dx, sy, dy = self._place
+            line[:n] *= (sx, sy)
+            line[:n] += (dx, dy)
+        (x0, y0), (x1, y1) = line[0].tolist(), line[n - 1].tolist()
         if entity.closed and not (                 # ezdxf's test, to the letter
                 abs(x1 - x0) <= 1e-10 * max(abs(x0), abs(x1))
                 and abs(y1 - y0) <= 1e-10 * max(abs(y0), abs(y1))):
-            xs.append(x0)
-            ys.append(y0)
+            line[n] = x0, y0
+            n += 1
         b = self._backend._bucket(properties)
-        lines = [0.0] * (4 * (len(xs) - 1))
-        lines[0::4], lines[1::4] = xs[:-1], ys[:-1]
-        lines[2::4], lines[3::4] = xs[1:], ys[1:]
-        b.lines.extend(lines)
-        b.lines_owner.extend([self._backend._handle] * (len(xs) - 1))
+        segments = np.empty((n - 1, 4))
+        segments[:, :2], segments[:, 2:] = line[:n - 1], line[1:n]
+        b.lines.frombytes(segments.tobytes())
+        b.lines_owner.extend([self._backend._handle] * (n - 1))
         return True
 
 
@@ -1042,11 +1119,26 @@ class TolerantFrontend(Frontend):
             # objects drawn on the sheet itself show at their own size
             self._anno_scale = None
             self._anno_sheet_show_all = annotative.all_visible(layout)
+        self._plain_layout = layout.is_modelspace
         try:
             return super().draw_layout(layout, *args, **kwargs)
         finally:
+            self._plain_layout = False
             (self._anno_scale, self._anno_show_all,
              self._anno_sheet_show_all) = saved
+
+    #: The next entities to draw are the model's own: its plain strokes
+    #: need not go through ezdxf (_PlainStrokes)
+    _plain_layout: bool = False
+
+    def draw_entities(self, entities, *, filter_func=None) -> None:
+        if self._plain_layout:
+            self._plain_layout = False        # not what is inside of them
+            if filter_func is not None:
+                entities = filter(filter_func, entities)
+                filter_func = None
+            entities = _PlainStrokes.among(self, entities)
+        super().draw_entities(entities, filter_func=filter_func)
 
     #: Layers the viewport being drawn freezes for itself (lower case)
     _vp_frozen: frozenset = frozenset()

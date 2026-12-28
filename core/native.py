@@ -25,7 +25,7 @@ from core import paths
 logger = logging.getLogger("ingecad")
 
 #: What the functions below expect; `ingecad_native_abi` in native/src/lib.rs.
-ABI = 4
+ABI = 5
 
 _UNTRIED = object()
 _library = _UNTRIED
@@ -66,6 +66,14 @@ def _load() -> Optional[ctypes.PyDLL]:
         found.ingecad_write_entities.argtypes = [
             ctypes.py_object, ctypes.py_object, ctypes.py_object, ctypes.py_object,
             ctypes.c_int, ctypes.py_object, ctypes.py_object]
+        found.ingecad_fill_paths.restype = ctypes.py_object
+        found.ingecad_fill_paths.argtypes = [
+            ctypes.py_object, ctypes.c_double, ctypes.c_double]
+        found.ingecad_path_segments.restype = ctypes.py_object
+        found.ingecad_path_segments.argtypes = [ctypes.py_object, ctypes.c_double]
+        found.ingecad_owner_runs.restype = ctypes.py_object
+        found.ingecad_owner_runs.argtypes = [
+            ctypes.py_object, ctypes.c_void_p, ctypes.c_size_t, ctypes.py_object]
         # numbers in, numbers out: the same file, called with the GIL released
         numbers = ctypes.CDLL(str(path))
         doubles, size = ctypes.POINTER(ctypes.c_double), ctypes.c_size_t
@@ -74,6 +82,10 @@ def _load() -> Optional[ctypes.PyDLL]:
             ctypes.c_void_p, ctypes.c_void_p, size, ctypes.c_char_p, size,
             ctypes.c_void_p, size, ctypes.c_double,
             ctypes.POINTER(doubles), ctypes.POINTER(size)]
+        numbers.ingecad_grid_order.restype = ctypes.c_int
+        numbers.ingecad_grid_order.argtypes = [
+            ctypes.c_void_p, size, size, ctypes.c_void_p, ctypes.c_int,
+            ctypes.c_void_p, ctypes.c_void_p]
         numbers.ingecad_free.restype = None
         numbers.ingecad_free.argtypes = [doubles, size]
         found.numbers = numbers
@@ -399,3 +411,59 @@ def hatch_dashes(baseline, boundary: HatchBoundary, seconds: float):
     finally:
         found.numbers.ingecad_free(out, count)
     return dashes, state == 1
+
+
+def _parts(paths) -> tuple:
+    out = []
+    for path in paths:
+        out.append(path._vertices)
+        out.append(path._commands)
+    return tuple(out)
+
+
+def fill_paths(paths, distance: float, heights: float):
+    """The outlines of ezdxf's ``NumpyPath2d`` paths filled, holes and all:
+    (triangles as the bytes of x, y doubles, ``heights`` plus the height of
+    each exterior, how many exteriors); None: Python's turn. It is what
+    ``VertexBackend.draw_filled_paths`` makes with ezdxf's flattening and
+    earcut, to the last bit."""
+    found = library()
+    if found is None:
+        return None
+    return found.ingecad_fill_paths(_parts(paths), distance, heights) or None
+
+
+def path_segments(path, distance: float) -> Optional[bytes]:
+    """The path flattened, as the bytes of x0 y0 x1 y1 doubles; or None."""
+    found = library()
+    if found is None:
+        return None
+    segments = found.ingecad_path_segments(_parts((path,)), distance)
+    return None if segments is False else segments
+
+
+def grid_order(xy, per: int, extents, div: int):
+    """(cell of each primitive, order) sorted by cell: what render.batches
+    makes of ``xy``, (n * per, 2) points; or None."""
+    found = library()
+    if found is None:
+        return None
+    import numpy as np
+
+    n = len(xy) // per
+    cells, order = np.empty(n, np.int32), np.empty(n, np.int64)
+    box = np.array(extents, dtype=np.float64)
+    if not found.numbers.ingecad_grid_order(xy.ctypes.data, n, per, box.ctypes.data, div,
+                                            cells.ctypes.data, order.ctypes.data):
+        return None
+    return cells, order
+
+
+def owner_runs(owners: list, order) -> Optional[list]:
+    """[(owner, first, count)] of ``owners`` taken in ``order``, without the
+    runs of None; or None, without the library."""
+    found = library()
+    if found is None or type(owners) is not list:
+        return None
+    flat = found.ingecad_owner_runs(owners, order.ctypes.data, len(order), None)
+    return list(zip(flat[0::3], flat[1::3], flat[2::3]))

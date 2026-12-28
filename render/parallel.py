@@ -28,10 +28,11 @@ from __future__ import annotations
 
 import logging
 import os
+from array import array
 from dataclasses import fields
 from typing import Optional
 
-from core import forked
+from core import forked, native
 from core.forked import workers
 
 logger = logging.getLogger(__name__)
@@ -39,6 +40,10 @@ logger = logging.getLogger(__name__)
 #: Below this estimated cost a fork costs more than it saves (measured: the
 #: pool alone is ~0.1 s; a 3 000-object plan draws in well under a second).
 MIN_COST = 20000
+#: ... for the model, where the native library does the heavy part: drawing
+#: 100 000 objects on one core takes a second, and spreading them, stitching
+#: the pieces and the memory of eight copies cost as much again.
+MIN_COST_NATIVE = 400_000
 #: Cost of an entity that is not a block reference.
 BASE_COST = {"HATCH": 40, "MTEXT": 6, "DIMENSION": 12, "ARC_DIMENSION": 12,
              "LEADER": 4, "MULTILEADER": 8, "MLEADER": 8, "SPLINE": 4,
@@ -116,7 +121,7 @@ def split(costs: list[tuple[str, int]], parts: int) -> list[frozenset]:
     return [r for r in runs if r]
 
 
-def draw_parallel(make_frontend, layout, *, min_cost: int = MIN_COST,
+def draw_parallel(make_frontend, layout, *, min_cost: Optional[int] = None,
                   processes: Optional[int] = None, layout_properties=None):
     """Draw ``layout`` on several processes; the merged ``VertexBackend``
     and the skipped-entity notes -- or None, and the caller draws serially.
@@ -126,6 +131,8 @@ def draw_parallel(make_frontend, layout, *, min_cost: int = MIN_COST,
     ``layout_properties`` overrides the layout's own, as draw_layout takes
     it (the model resolved against the sheet it will be shown through).
     """
+    if min_cost is None:
+        min_cost = MIN_COST if native.library() is None else MIN_COST_NATIVE
     return _fork_and_merge(make_frontend, layout, min_cost, processes,
                            lambda index, share: (layout, share, None, True,
                                                  layout_properties),
@@ -246,7 +253,7 @@ def _merge(backend, parts):
                 continue
             if _BUCKET_LISTS is None:
                 _BUCKET_LISTS = [f.name for f in fields(bucket)
-                                 if isinstance(getattr(bucket, f.name), list)]
+                                 if isinstance(getattr(bucket, f.name), (list, array))]
             for name in _BUCKET_LISTS:
                 getattr(mine, name).extend(getattr(bucket, name))
             mine.text_height_sum += bucket.text_height_sum

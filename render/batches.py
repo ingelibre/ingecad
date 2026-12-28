@@ -20,6 +20,7 @@ glyph vertices are 90 % of the scene but invisible below a few pixels).
 from __future__ import annotations
 
 import math
+from array import array
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -57,6 +58,10 @@ def _color_u8(color: str) -> np.ndarray:
     return np.array([r, g, b, a], dtype=np.uint8)
 
 
+def _doubles() -> array:
+    return array("d")
+
+
 @dataclass
 class Bucket:
     """Primitives of one (layer, color, lineweight, kind) group, float64."""
@@ -69,9 +74,11 @@ class Bucket:
     # packer sorts buckets by their dict key, and the backend puts this group
     # FIRST in that key, so back draws under everything and front over.
     group: int = 0
-    lines: list[float] = field(default_factory=list)      # x,y per endpoint
-    triangles: list[float] = field(default_factory=list)  # x,y per corner
-    points: list[float] = field(default_factory=list)     # x,y per point
+    # Coordinates as doubles in a row: a list of floats was four times that,
+    # and a big plan has a hundred million of them.
+    lines: array = field(default_factory=_doubles)        # x,y per endpoint
+    triangles: array = field(default_factory=_doubles)    # x,y per corner
+    points: array = field(default_factory=_doubles)       # x,y per point
     # Owner handle per PRIMITIVE (one entry per line/triangle/point). Survives
     # the grid sort and lets pack() build a handle -> vertex-runs map so the
     # viewport can hide an edited entity instantly, without a regen (the
@@ -400,6 +407,37 @@ def _grid_cells(prims_xy: np.ndarray, extents, verts_per_prim: int) -> np.ndarra
     return cy * GRID_DIV + cx
 
 
+def _by_cell(xy: np.ndarray, extents, per: int) -> tuple[np.ndarray, np.ndarray]:
+    """(cells, order): the primitives sorted by cell, as they came inside it."""
+    from core import native
+
+    found = native.grid_order(xy, per, extents, GRID_DIV)
+    if found is not None:
+        return found
+    cells = _grid_cells(xy, extents, per)
+    order = np.argsort(cells, kind="stable")
+    return cells[order], order
+
+
+def _owner_runs(owners: list, order: np.ndarray) -> list:
+    """[(owner, first, count)]: who the primitives are of, in that order."""
+    from core import native
+
+    found = native.owner_runs(owners, order)
+    if found is not None:
+        return found
+    runs, i, n = [], 0, len(order)
+    mine = [owners[k] for k in order.tolist()]
+    while i < n:
+        j = i
+        while j < n and mine[j] == mine[i]:
+            j += 1
+        if mine[i] is not None:
+            runs.append((mine[i], i, j - i))
+        i = j
+    return runs
+
+
 def _pack_standard(
     buckets: list[Bucket], attr: str, verts_per_prim: int,
     origin: tuple[float, float], extents,
@@ -421,10 +459,8 @@ def _pack_standard(
         xy = np.asarray(coords, dtype=np.float64).reshape(-1, 2)
         n_prims = len(xy) // verts_per_prim
         # Spatial order inside the bucket, so cell ranges are contiguous.
-        cells = _grid_cells(xy, extents, verts_per_prim)
-        order = np.argsort(cells, kind="stable")
+        cells, order = _by_cell(xy, extents, verts_per_prim)
         xy = xy.reshape(n_prims, verts_per_prim, 2)[order]
-        cells = cells[order]
 
         verts = np.empty(n_prims * verts_per_prim, dtype=VERTEX_DTYPE)
         flat = xy.reshape(-1, 2)
@@ -437,18 +473,9 @@ def _pack_standard(
         # viewport's surgical hide). Owners follow the same grid permutation.
         owners = getattr(bucket, attr + "_owner")
         if owners and handle_ranges is not None:
-            owner_arr = np.asarray(owners, dtype=object)[order.tolist()]
-            i = 0
-            while i < n_prims:
-                h = owner_arr[i]
-                j = i
-                while j < n_prims and owner_arr[j] == h:
-                    j += 1
-                if h is not None:
-                    handle_ranges.setdefault(h, []).append(
-                        (batch_name, first + i * verts_per_prim,
-                         (j - i) * verts_per_prim))
-                i = j
+            for h, i, count in _owner_runs(owners, order):
+                handle_ranges.setdefault(h, []).append(
+                    (batch_name, first + i * verts_per_prim, count * verts_per_prim))
 
         # One range per occupied cell.
         cell_breaks = np.nonzero(cells[1:] != cells[:-1])[0] + 1
@@ -570,12 +597,9 @@ def _pack_thick(
         start_n, end_n = _mitered_normals(seg, normal, dot, owner_arr)
         if handle_ranges is None:
             owner_arr = None
-        cells = _grid_cells(seg.reshape(-1, 2), extents, 2)
-        order = np.argsort(cells, kind="stable")
-        seg, cells, dot = seg[order], cells[order], dot[order]
+        cells, order = _by_cell(seg.reshape(-1, 2), extents, 2)
+        seg, dot = seg[order], dot[order]
         start_n, end_n = start_n[order], end_n[order]
-        if owner_arr is not None:
-            owner_arr = owner_arr[order]
 
         p0 = seg[:, 0] - (ox, oy)
         p1 = seg[:, 1] - (ox, oy)
@@ -597,16 +621,9 @@ def _pack_thick(
 
         # Six vertices per segment, so a run of k segments is 6k vertices.
         if owner_arr is not None:
-            i = 0
-            while i < n_seg:
-                h = owner_arr[i]
-                j = i
-                while j < n_seg and owner_arr[j] == h:
-                    j += 1
-                if h is not None:
-                    handle_ranges.setdefault(h, []).append(
-                        (batch_name, first + i * 6, (j - i) * 6))
-                i = j
+            for h, i, count in _owner_runs(owners, order):
+                handle_ranges.setdefault(h, []).append(
+                    (batch_name, first + i * 6, count * 6))
 
         cell_breaks = np.nonzero(cells[1:] != cells[:-1])[0] + 1
         starts = np.concatenate(([0], cell_breaks))
