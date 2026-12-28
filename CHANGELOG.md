@@ -26,12 +26,18 @@
   road plan with 36 photos goes from 8 s to 3.5. And what is opened appears as
   soon as it is ready, layer list included: the memory clean-up and the
   selection index, which held it back for up to 0.7 s, now come afterwards.
-- **Drawings are prepared for the screen sooner**: hatch patterns are
-  computed by the same Rust library, ten times as fast, and a block's plain
-  lines are no longer copied one by one before being drawn. A 5 MB site plan
-  made of large blocks takes 0.5 s at that step instead of 1.3, and 0.65 s
-  instead of 4.2 where a single process does the work, as on Windows. What
-  is drawn is the same to the last decimal.
+- **Drawings are prepared for the screen sooner, and in half the memory**:
+  hatch patterns, curves, fills and texts are computed by the same Rust
+  library, and plain lines are no longer copied one by one before being drawn.
+  A 5 MB site plan made of large blocks takes 0.6 s at that step instead of
+  4.2 where a single process does the work, as on Windows; a building plan
+  1.6 s instead of 3.5, holding 700 MB instead of 1400. What is drawn is the
+  same to the last decimal.
+- **Objects can be selected sooner after opening or editing a large drawing**:
+  what a click or a window finds is worked out five times faster on those same
+  drawings (0.5 s instead of 2.7 and 4.7), because the outline of a block is
+  measured once and not once per insert. Contour lines and the objects of
+  other civil programs gain the most.
 - **Editing a whole drawing shows at once**: moving, rotating, scaling, copying
   or erasing thousands of objects, and undoing or redoing it, shows the result
   in the time it takes to change the drawing. Rotating an 8 000-object plan
@@ -39,8 +45,8 @@
   1.8 s to 0.1; and a MOVE typed with coordinates no longer leaves the canvas
   empty for a few seconds.
 - **Saving takes less than half the time**: a 5 MB drawing is saved as DWG in
-  2 s instead of 5.2. The file that is converted is written on several cores
-  on Linux, and nearly twice as fast on one, which also speeds up saving as
+  1.4 s instead of 5.2. The file that is converted is written by the Rust
+  library, four times faster on a single core, which also speeds up saving as
   DXF and the automatic save; and the converter no longer slows down with the
   number of objects. What is written is the same to the last byte.
 - **Ctrl+S gives the drawing back at once**: IngeCAD holds the keyboard and
@@ -50,6 +56,8 @@
   waits for it; if it fails you are told, and the drawing counts as unsaved.
 - **A drawing whose dimension style names a missing arrow block, text style or
   linetype can be saved.** It opened, and every attempt to save it failed.
+- **A drawing whose list of annotation scales names one that is not in the file
+  is shown**: it opened as an empty sheet.
 - **A faster Flatpak**: it brings its own optimised Python, and its files come
   compiled instead of being compiled again at every start. The window is up
   in a little over half the time, and a big drawing opens about a quarter

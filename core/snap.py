@@ -48,8 +48,11 @@ from dataclasses import dataclass
 from typing import Optional
 
 import numpy as np
+from ezdxf.entities import LWPolyline
 
 from core import ocs
+from core.block_box import shared_cache
+from core.plain_rows import PlainPolylines
 
 # Breaks a tie between snaps as near the cursor (lower wins); the nearest
 # point wins first (SnapEngine.find).
@@ -544,16 +547,7 @@ class SnapEngine:
         drawings-as-blocks cost 0.3 s to walk, and an edit that rebuilds
         the index must not pay that again. ``blocks_revision`` (bumped by
         History for anything that changes a definition) retires it."""
-        document = self.document
-        revision = getattr(document, "blocks_revision", 0)
-        shared = getattr(document, "_snap_block_cache", None)
-        if shared is None or shared[0] != revision:
-            shared = (revision, {})
-            try:
-                document._snap_block_cache = shared
-            except Exception:
-                pass
-        return shared[1]
+        return shared_cache(self.document, "_snap_block_cache")
 
     def _insert_children(self, e, oid, segs, seg_o, circles, circle_o,
                          arcs, arc_o, points, point_o, curves, curve_o,
@@ -694,10 +688,14 @@ class SnapEngine:
         line_o: list = []
         space = self._space if self._space is not None \
             else self.document.modelspace()
+        plain = PlainPolylines()
         for e in space:
             try:
                 oid = self._intern(e.dxf.handle)
             except Exception:
+                continue
+            # (a closed one also has a centre to snap to)
+            if type(e) is LWPolyline and not e.closed and plain.take(e, oid):
                 continue
             if e.dxftype() == "INSERT":
                 # what the block or external reference draws snaps as one
@@ -712,6 +710,7 @@ class SnapEngine:
                           curves, curve_o, targets, target_o)
         self._lines = np.asarray(lines, dtype=np.float64).reshape(-1, 5)
         self._line_oidx = np.asarray(line_o, dtype=np.int32)
+        segs, seg_o = plain.merged(segs, seg_o)
         self._segs, self._seg_oidx = self._merged("segs", segs, seg_o, 4)
         self._seg_bounds = self._seg_bounds_of(self._segs)
         self._circles, self._circle_oidx = self._merged(

@@ -208,6 +208,8 @@ class DeleteTextStyleCommand(Command):
 
 class SetTextStylePropsCommand(Command):
     name = "STYLE"
+    #: the texts inside of blocks change size: what was learnt of them goes
+    touches_blocks = True
 
     def __init__(self, style_name: str, props: dict) -> None:
         self.style_name = style_name
@@ -419,6 +421,8 @@ def rerender_dimensions(document, style_name: str) -> None:
 class SetDimStylePropsCommand(Command):
     name = "DIMSTYLE"
     needs_regen = True
+    #: the texts inside of blocks change size: what was learnt of them goes
+    touches_blocks = True
 
     def __init__(self, style_name: str, props: dict) -> None:
         self.style_name = style_name

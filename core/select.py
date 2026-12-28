@@ -35,7 +35,9 @@ import numpy as np
 from ezdxf import bbox as ezbbox
 
 from core import ocs
+from core.block_box import insert_extents, proxy_extents
 from core.mtext_frame import mtext_quad
+from core.plain_rows import PlainPolylines
 
 # Types ezdxf can turn into a Path, which we flatten into pick segments.
 PATH_TYPES = frozenset(
@@ -82,6 +84,32 @@ def _arc_record(e) -> tuple:
     return (cx, cy, r, 1.0, a0, a1)
 
 
+def _thinned(points: list, max_segments: int):
+    if len(points) > max_segments + 1:
+        keep = np.linspace(0, len(points) - 1, max_segments + 1).astype(int)
+        points = [points[i] for i in keep]
+    return points if len(points) > 1 else None
+
+
+def _straight_points(entity):
+    """The points of a 3D POLYLINE as ezdxf's path has them (a repeated one
+    counts once), or None for anything else: contour lines come by the
+    thousand, and a path and a box for each of them took a second."""
+    try:
+        if entity.dxftype() != "POLYLINE" or not entity.is_3d_polyline:
+            return None
+        points: list = []
+        for vertex in entity.vertices:
+            at = vertex.dxf.location
+            if not points or not points[-1].isclose(at):
+                points.append(at)
+        if entity.is_closed and points and not points[-1].isclose(points[0]):
+            points.append(points[0])
+        return [(v.x, v.y) for v in points]
+    except Exception:
+        return None
+
+
 def flatten_points(entity, max_segments: int = MAX_CURVE_SEGMENTS):
     """Trace an entity into 2D points, or None if ezdxf cannot path it.
 
@@ -91,6 +119,9 @@ def flatten_points(entity, max_segments: int = MAX_CURVE_SEGMENTS):
     """
     from ezdxf import path as ezpath
 
+    points = _straight_points(entity)
+    if points is not None:
+        return _thinned(points, max_segments)
     try:
         path = ezpath.make_path(entity)
     except Exception:
@@ -102,10 +133,7 @@ def flatten_points(entity, max_segments: int = MAX_CURVE_SEGMENTS):
         points = [(v.x, v.y) for v in path.flattening(distance)]
     except Exception:
         return None
-    if len(points) > max_segments + 1:
-        keep = np.linspace(0, len(points) - 1, max_segments + 1).astype(int)
-        points = [points[i] for i in keep]
-    return points if len(points) > 1 else None
+    return _thinned(points, max_segments)
 
 
 def _selectable_viewports(space):
@@ -349,6 +377,12 @@ class GeometryIndex:
             if quad is not None:
                 xs, ys = zip(*quad)
                 return (min(xs), min(ys), max(xs), max(ys))
+        ask = {"INSERT": insert_extents,
+               "ACAD_PROXY_ENTITY": proxy_extents}.get(e.dxftype())
+        if ask is not None:
+            extents = ask(e)
+            if extents is not None:
+                return extents
         box = ezbbox.extents([e], fast=True)
         if not box.has_data:
             return None
@@ -646,6 +680,7 @@ class GeometryIndex:
         hidden = hidden_handles(self.document)
         space = self.document.current_space()
         pickable_vps = _selectable_viewports(space)
+        plain = PlainPolylines()
         for e in space:
             try:
                 oid = self._intern(e.dxf.handle)
@@ -656,11 +691,12 @@ class GeometryIndex:
             if (pickable_vps is not None and e.dxftype() == "VIEWPORT"
                     and e.dxf.handle not in pickable_vps):
                 continue    # the sheet's own "main" viewport is not an object
+            if plain.take(e, oid):
+                continue
             self._extract(e, oid, segs, seg_o, circles, circle_o, boxes, box_o,
                           pboxes, pbox_o, self._areas)
             self._note_quad(e, oid)
-        self._segs = np.asarray(segs, dtype=np.float64).reshape(-1, 4)
-        self._seg_oidx = np.asarray(seg_o, dtype=np.int32)
+        self._segs, self._seg_oidx = plain.merged(segs, seg_o)
         self._seg_bounds = self._seg_bounds_of(self._segs)
         self._circles = np.asarray(circles, dtype=np.float64).reshape(-1, 6)
         self._circle_oidx = np.asarray(circle_o, dtype=np.int32)
