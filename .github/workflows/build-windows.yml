@@ -109,7 +109,7 @@ jobs:
             tests/test_xrefs.py tests/test_units.py tests/test_layers.py \
             tests/test_editing.py tests/test_point_style.py \
             tests/test_ahead.py tests/test_times.py \
-            tests/test_close_while_opening.py
+            tests/test_close_while_opening.py tests/test_thumbnails_apart.py
 
       # A test build for a real Windows PC carries its own number, in the
       # installer AND in the app's About, so nobody mistakes it for a release.

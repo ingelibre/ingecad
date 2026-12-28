@@ -256,11 +256,9 @@ class _Spawned(_OfOneFile):
         from formats.dwg_bridge import quiet_process
 
         self.folder = tempfile.mkdtemp(prefix="ingecad-ahead-")
-        me = [sys.executable] if getattr(sys, "frozen", False) else [
-            sys.executable, str(Path(__file__).resolve().parent.parent / "main.py")]
         try:
             self._process = subprocess.Popen(
-                [*me, PREPARE, str(path), self.folder, str(os.getpid())],
+                [*this_program(), PREPARE, str(path), self.folder, str(os.getpid())],
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL, **quiet_process())
         except OSError:
@@ -294,6 +292,13 @@ class _Spawned(_OfOneFile):
         except (OSError, subprocess.TimeoutExpired):
             pass
         _clear(self.folder)
+
+
+def this_program() -> list[str]:
+    """The command that runs IngeCAD again."""
+    if getattr(sys, "frozen", False):
+        return [sys.executable]
+    return [sys.executable, str(Path(__file__).resolve().parent.parent / "main.py")]
 
 
 def _clear(folder: str) -> None:

@@ -21,6 +21,11 @@ if __name__ == "__main__":
     if sys.argv[1:2] == [ahead.PREPARE]:
         ahead.serve(sys.argv[2:])             # we are that other process
         os._exit(0)
+    if sys.argv[1:2] == ["--thumbnail"]:      # formats/thumbnails.py
+        from formats import thumbnails
+
+        thumbnails.serve(sys.argv[2:])
+        os._exit(0)
     ahead.start(sys.argv[1:])
     times.start()
 

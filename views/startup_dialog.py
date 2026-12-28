@@ -79,7 +79,7 @@ class _ThumbnailWorker(QThread):
             if self._stop:
                 return
             try:
-                made = thumbnails.generate(path)
+                made = thumbnails.generate(path, stopped=lambda: self._stop)
             except Exception:
                 made = None           # a broken drawing must not kill startup
             if made and not self._stop:

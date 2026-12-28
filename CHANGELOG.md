@@ -44,6 +44,8 @@
   window comes up.
 - **Closing the window while a drawing was still opening** could leave the
   program running with no window on Windows.
+- **The welcome window no longer stalls** while it makes the pictures of the
+  recent drawings: another process draws them, behind everything else.
 - **The window comes up sooner**: the icons are no longer measured at every
   start, network code is loaded only when something is fetched, the plugins
   come compiled, and on Windows the graphics driver loads alongside.

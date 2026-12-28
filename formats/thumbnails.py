@@ -16,8 +16,10 @@ modification time (``core.recent.thumbnail_path``).
 """
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -28,9 +30,9 @@ THUMB_SIZE = (256, 160)
 BACKGROUND = (30, 33, 38)
 
 
-
 #: Largest drawing copied for its preview where it cannot be linked (Windows).
 _COPY_LIMIT = 30 * 1024 * 1024
+
 
 def cached(path) -> Path | None:
     """The thumbnail already on disk for this exact version of the file."""
@@ -38,8 +40,15 @@ def cached(path) -> Path | None:
     return thumb if thumb.exists() else None
 
 
-def generate(path, size=THUMB_SIZE) -> Path | None:
-    """Make (and cache) a thumbnail. Returns None when nothing can be shown."""
+#: The argument that makes the program draw one thumbnail and end.
+THUMBNAIL = "--thumbnail"
+
+def generate(path, size=THUMB_SIZE, stopped=None) -> Path | None:
+    """Make (and cache) a thumbnail. Returns None when nothing can be shown.
+
+    With ``stopped``, a function that tells whether it is still wanted, a
+    drawing that has to be drawn is drawn by another process.
+    """
     path = Path(path)
     if not path.exists():
         return None
@@ -50,7 +59,10 @@ def generate(path, size=THUMB_SIZE) -> Path | None:
         target.parent.mkdir(parents=True, exist_ok=True)
     except OSError:
         return None
-    image = _from_dwg_preview(path, size) or _render(path, size)
+    image = _from_dwg_preview(path, size)
+    if image is None:
+        image = (_render(path, size) if stopped is None
+                 else _render_apart(path, size, stopped))
     if image is None:
         return None
     return target if image.save(str(target), "PNG") else None
@@ -138,6 +150,82 @@ def _load_scaled(file: Path, size):
 
     return image.scaled(size[0], size[1], Qt.KeepAspectRatio,
                         Qt.SmoothTransformation)
+
+
+def _render_apart(path: Path, size, stopped):
+    """:func:`_render`, by the program run again (``--thumbnail``).
+
+    On a thread of this one Qt painted a big plan in one go, with Python held:
+    the welcome window did not answer for up to 2.6 s (2026-12-28).
+    """
+    from PySide6.QtGui import QImage
+
+    from core import ahead
+    from formats.dwg_bridge import quiet_process
+
+    folder = tempfile.mkdtemp(prefix="ingecad-thumb-")
+    made = Path(folder) / "made.png"
+    try:
+        child = subprocess.Popen(
+            [*ahead.this_program(), THUMBNAIL, str(path), str(made),
+             str(size[0]), str(size[1]), str(os.getpid())],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, **quiet_process())
+        try:
+            while child.poll() is None:
+                if stopped():
+                    return None
+                try:
+                    child.wait(0.05)
+                except subprocess.TimeoutExpired:
+                    pass
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait(10)
+        image = QImage(str(made))
+        return None if image.isNull() else image
+    except OSError:
+        return None                           # the list shows its plain icon
+    finally:
+        ahead._clear(folder)
+
+
+def serve(args: list[str]) -> None:
+    """The whole life of that other process:
+    ``--thumbnail FILE PICTURE WIDTH HEIGHT PID``."""
+    import gc
+    import threading
+
+    from core import ahead
+
+    path, made, parent = Path(args[0]), Path(args[1]), int(args[4])
+    ahead._end_with(parent, str(made.parent), threading.Event())
+    tempfile.tempdir = str(made.parent)
+    _give_way()
+    gc.disable()
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication(sys.argv[:1])          # noqa: F841 - fonts need it
+    image = _render(path, (int(args[2]), int(args[3])))
+    if image is not None:
+        image.save(str(made), "PNG")
+
+
+def _give_way() -> None:
+    """Run behind the program that waits for nothing but a picture."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+
+            kernel = ctypes.WinDLL("kernel32")
+            kernel.GetCurrentProcess.restype = ctypes.c_void_p
+            kernel.SetPriorityClass(
+                ctypes.c_void_p(kernel.GetCurrentProcess()), 0x4000)  # below normal
+        else:
+            os.nice(10)
+    except OSError:
+        pass
 
 
 def _render(path: Path, size):
