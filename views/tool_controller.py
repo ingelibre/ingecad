@@ -588,7 +588,7 @@ class ToolController(QObject):
         the one in hand is not built yet, and the drawing is big enough for
         building it here to be felt (a small one builds in milliseconds)."""
         return (self._warming() and self._big_space()
-                and (self.snap_engine is None or self.snap_engine._dirty))
+                and (self.snap_engine is None or self.snap_engine._stale()))
 
     def _big_space(self) -> bool:
         document = self.window.document
@@ -640,7 +640,7 @@ class ToolController(QObject):
             self.index = index
             self._highlight_cache = None
             self._grips_cache = None
-        if self.snap_engine is not None and self.snap_engine._dirty:
+        if self.snap_engine is not None and self.snap_engine._stale():
             self.snap_engine = engine
         if model_engine is not None and self._model_snap_engine is None:
             self._model_snap_engine = model_engine

@@ -12,6 +12,8 @@ or off without rebuilding the caches, so the snap decides at query time.
 """
 from __future__ import annotations
 
+import pytest
+
 from core.document import Document
 from core.snap import SnapEngine
 
@@ -105,3 +107,116 @@ def test_moving_an_object_to_a_hidden_layer_through_the_incremental_path():
     engine.remove_handles([line.dxf.handle])     # how a patched command updates it
     engine.add_entities([line])
     assert engine.find((2.01, 0.0), 0.1) is None
+
+
+# -- blocks: what they draw is on layers of its own ----------------------------
+
+def _block(doc, content, insert="I", name="B", **attribs):
+    """A block with a line on layer ``content``, inserted on ``insert``."""
+    for layer in ("I", "C", "N"):
+        if layer not in doc.doc.layers:
+            doc.doc.layers.add(layer)
+    block = doc.doc.blocks.new(name)
+    block.add_line((0, 0), (4, 0), dxfattribs={"layer": content})
+    return doc.doc.modelspace().add_blockref(
+        name, (0, 0), dxfattribs={"layer": insert, **attribs})
+
+
+def _drawn(doc):
+    from render.backend import build_scene
+
+    return bool(build_scene(doc).handle_ranges)
+
+
+@pytest.mark.parametrize("stretch", [{}, {"yscale": 2.0}])
+@pytest.mark.parametrize("content", ["C", "0"])
+@pytest.mark.parametrize("hidden", ["I", "C"])
+@pytest.mark.parametrize("how", ["off", "freeze"])
+def test_a_block_snaps_where_it_is_drawn(qapp, how, hidden, content, stretch):
+    doc = Document.new()
+    _block(doc, content, **stretch)
+    engine = SnapEngine(doc)
+    assert engine.find((4.01, 0.0), 0.1) is not None
+    getattr(doc.doc.layers.get(hidden), how)()
+    assert (engine.find((4.01, 0.0), 0.1) is not None) == _drawn(doc)
+
+
+@pytest.mark.parametrize("stretch", [{}, {"yscale": 2.0}])
+@pytest.mark.parametrize("nested_on", ["N", "0"])
+@pytest.mark.parametrize("content", ["C", "0"])
+@pytest.mark.parametrize("hidden", ["I", "N", "C"])
+@pytest.mark.parametrize("how", ["off", "freeze"])
+def test_a_block_in_a_block_too(qapp, how, hidden, content, nested_on, stretch):
+    doc = Document.new()
+    msp = doc.doc.modelspace()
+    msp.delete_entity(_block(doc, content))
+    outer = doc.doc.blocks.new("OUTER")
+    outer.add_blockref("B", (0, 0), dxfattribs={"layer": nested_on, **stretch})
+    msp.add_blockref("OUTER", (0, 0), dxfattribs={"layer": "I"})
+    engine = SnapEngine(doc)
+    getattr(doc.doc.layers.get(hidden), how)()
+    assert (engine.find((4.01, 0.0), 0.1) is not None) == _drawn(doc)
+
+
+def test_an_insert_is_one_object_whatever_its_layers():
+    """Moved and erased whole, and its lines do not cross each other."""
+    doc = Document.new()
+    ref = _block(doc, "C")
+    doc.doc.blocks.get("B").add_line((1, -1), (1, 1), dxfattribs={"layer": "N"})
+    engine = SnapEngine(doc)
+    hit = engine.find((1.01, 0.01), 0.1, kinds=frozenset({"INT"}))
+    assert hit is None
+    engine.translate_handles([ref.dxf.handle], 10.0, 0.0)
+    assert engine.find((14.01, 0.0), 0.1) is not None
+    assert engine.find((11.0, 1.01), 0.1) is not None
+    assert engine.find((4.01, 0.0), 0.1) is None
+    engine.remove_handles([ref.dxf.handle])
+    assert not len(engine._segs) and not len(engine._targets)
+
+
+@pytest.mark.parametrize("in_block", [False, True])
+def test_renaming_a_layer_that_is_off_keeps_it_hidden(in_block):
+    from core.commands import History
+    from core.layers import RenameLayerCommand
+
+    doc = Document.new()
+    if in_block:
+        _block(doc, "C", insert="0")
+    else:
+        doc.doc.layers.add("C")
+        doc.doc.modelspace().add_line((0, 0), (4, 0), dxfattribs={"layer": "C"})
+    engine = SnapEngine(doc)
+    assert engine.find((4.01, 0.0), 0.1) is not None
+    doc.doc.layers.get("C").off()
+    history = History(doc)
+    history.execute(RenameLayerCommand("C", "RENAMED"))
+    assert engine.find((4.01, 0.0), 0.1) is None
+    history.undo()
+    assert engine.find((4.01, 0.0), 0.1) is None
+    doc.doc.layers.get("C").on()
+    assert engine.find((4.01, 0.0), 0.1) is not None
+
+
+@pytest.mark.parametrize("content", ["C", "0"])
+@pytest.mark.parametrize("hidden", ["I", "X|", "C"])
+@pytest.mark.parametrize("how", ["off", "freeze"])
+def test_an_external_reference_too(qapp, tmp_path, how, hidden, content):
+    import ezdxf
+
+    other = ezdxf.new("R2010")
+    other.layers.add("C")
+    other.modelspace().add_line((0, 0), (4, 0), dxfattribs={"layer": content})
+    other.saveas(tmp_path / "x.dxf")
+    host = ezdxf.new("R2010")
+    for layer in ("I", "C", f"X|{content}"):
+        host.layers.add(layer)
+    block = host.blocks.new("X")
+    block.block.dxf.flags = 4
+    block.block.dxf.xref_path = "x.dxf"
+    host.modelspace().add_blockref("X", (0, 0), dxfattribs={"layer": "I"})
+    host.saveas(tmp_path / "host.dxf")
+    doc = Document.load(tmp_path / "host.dxf")
+    engine = SnapEngine(doc)
+    assert engine.find((4.01, 0.0), 0.1) is not None
+    getattr(doc.doc.layers.get(hidden + content if hidden == "X|" else hidden), how)()
+    assert (engine.find((4.01, 0.0), 0.1) is not None) == _drawn(doc)

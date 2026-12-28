@@ -44,6 +44,8 @@
   window comes up.
 - **Closing the window while a drawing was still opening** could leave the
   program running with no window on Windows.
+- **Object snap leaves out what is not on screen**: objects on a layer that is
+  off or frozen, inside blocks and external references too (#181).
 - **The welcome window no longer stalls** while it makes the pictures of the
   recent drawings: another process draws them, behind everything else.
 - **The window comes up sooner**: the icons are no longer measured at every

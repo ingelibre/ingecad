@@ -67,6 +67,8 @@ class Document:
         self.revision = 0
         #: bumped when a block definition changes (see History._mark_blocks)
         self.blocks_revision = 0
+        #: bumped when a layer is renamed (core.snap keeps their names)
+        self.layer_names_revision = 0
         #: Saved as DXF 2000 (#147): Save goes on writing that format.
         self.dxf_2000 = False
         #: Files the user agreed to write without what cannot be saved (see

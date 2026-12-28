@@ -325,12 +325,16 @@ class RenameLayerCommand(Command):
         document.doc.layers.get(self.old_name).rename(self.new_name)
         if current_layer_name(document) == self.old_name:
             set_current_layer(document, self.new_name)
+        document.layer_names_revision = getattr(
+            document, "layer_names_revision", 0) + 1    # what keeps names
         document.dirty = True
 
     def undo(self, document) -> None:
         document.doc.layers.get(self.new_name).rename(self.old_name)
         if current_layer_name(document) == self.new_name:
             set_current_layer(document, self.old_name)
+        document.layer_names_revision = getattr(
+            document, "layer_names_revision", 0) + 1    # what keeps names
         document.dirty = True
 
 

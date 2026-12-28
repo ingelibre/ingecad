@@ -47,10 +47,11 @@ class _Unsure(Exception):
     """This one has to be asked to ezdxf."""
 
 
-def shared_cache(document, name: str) -> dict:
+def shared_cache(document, name: str, also=0) -> dict:
     """What was learnt of the document's block definitions, for as long as
-    none of them changes: ``blocks_revision`` is bumped by History."""
-    revision = getattr(document, "blocks_revision", 0)
+    none of them changes: ``blocks_revision`` is bumped by History.
+    ``also``: another revision it depends on."""
+    revision = getattr(document, "blocks_revision", 0), also
     found = getattr(document, name, None)
     if found is None or found[0] != revision:
         found = (revision, {})

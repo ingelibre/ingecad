@@ -95,6 +95,22 @@ class SnapHit:
     circle: Optional[tuple] = None
 
 
+class _LocalIds:
+    """The ids of what a block definition draws: one per visibility, with
+    layer 0 standing for the layer of whatever insert will draw it."""
+
+    def __init__(self) -> None:
+        self.keys: list[tuple] = []
+        self._ids: dict[tuple, int] = {}
+
+    def id_for(self, key: tuple) -> int:
+        oid = self._ids.get(key)
+        if oid is None:
+            oid = self._ids[key] = len(self.keys)
+            self.keys.append(key)
+        return oid
+
+
 class SnapEngine:
     """Snappable-geometry cache over a Document's current space -- or over
     ``space`` when one is given (the true modelspace, for snapping from a
@@ -109,10 +125,19 @@ class SnapEngine:
         #: transformed block rows collected by a build (see _emit)
         self._chunks = None
         self._owners: list[str] = []
-        self._owner_ids: dict[str, int] = {}
-        #: the layer of each owner (upper case), and the visibility mask
-        #: built from it, kept until the hidden layers or the owners change
-        self._owner_layers: list[str] = []
+        #: handle -> {visibility: id}. An object has one id for what it draws
+        #: on its own layer, and an insert one more for each visibility its
+        #: block's contents have (see _part).
+        self._owner_ids: dict[str, dict[tuple, int]] = {}
+        #: per id: the object's first id, which stands for the object, and
+        #: its visibility -- the layer it is on and the layers of the inserts
+        #: it is inside of, upper case. The mask built from those is kept
+        #: until the hidden layers or the ids change.
+        self._owner_first: list[int] = []
+        self._owner_keys: list[tuple] = []
+        #: the ids of the block definition being walked, instead of those
+        self._local: Optional[_LocalIds] = None
+        self._built_names = 0
         self._layers_version = 0
         self._mask_key = None
         self._mask = None
@@ -139,48 +164,81 @@ class SnapEngine:
     def invalidate(self) -> None:
         self._dirty = True
 
+    def _stale(self) -> bool:
+        """The rows are to be read again before anything is asked of them."""
+        return self._dirty or self._built_names != self._names_revision()
+
+    def _names_revision(self) -> int:
+        """Bumped by a layer's renaming: the ids know layers by name."""
+        return getattr(self.document, "layer_names_revision", 0)
+
     def _intern(self, handle: str, layer: str = "0") -> int:
-        layer = str(layer).upper()
-        oid = self._owner_ids.get(handle)
+        return self._id_for(handle, (str(layer).upper(), frozenset()))
+
+    def _id_for(self, handle: str, key: tuple) -> int:
+        ids = self._owner_ids.setdefault(handle, {})
+        oid = ids.get(key)
         if oid is None:
-            oid = len(self._owners)
+            oid = ids[key] = len(self._owners)
             self._owners.append(handle)
-            self._owner_ids[handle] = oid
-            self._owner_layers.append(layer)
-            self._layers_version += 1
-        elif self._owner_layers[oid] != layer:
-            self._owner_layers[oid] = layer          # moved to another layer
+            self._owner_first.append(next(iter(ids.values())))
+            self._owner_keys.append(key)
             self._layers_version += 1
         return oid
 
+    def _part(self, oid: int, layer: str, inside=()) -> int:
+        """The id for what the insert ``oid`` draws on ``layer``, in inserts
+        on the layers ``inside`` of its block. Content on layer 0 is seen as
+        the insert is; the rest shows with the insert's layer off, but not
+        with it frozen."""
+        table = self._local.keys if self._local is not None else self._owner_keys
+        own, around = table[oid]
+        layer = str(layer).upper()
+        key = (own if layer == "0" else layer,
+               around | {own} | {own if name == "0" else name for name in inside})
+        if self._local is not None:
+            return self._local.id_for(key)
+        return self._id_for(self._owners[oid], key)
+
     # -- what the user can see ------------------------------------------------
-    def _hidden_layers(self) -> frozenset:
-        """Names (upper case) of the layers that are off or frozen."""
+    def _hidden_layers(self) -> tuple[frozenset, frozenset]:
+        """Names (upper case) of the layers that are off or frozen, and of
+        the frozen ones."""
         doc = getattr(self.document, "doc", self.document)
-        layers = getattr(doc, "layers", None)
-        if layers is None:
-            return frozenset()
-        return frozenset(layer.dxf.name.upper() for layer in layers
-                         if layer.is_off() or layer.is_frozen())
+        layers = getattr(doc, "layers", None) or ()
+        frozen = frozenset(layer.dxf.name.upper() for layer in layers
+                           if layer.is_frozen())
+        return frozen.union(layer.dxf.name.upper() for layer in layers
+                            if layer.is_off()), frozen
 
     def _visible(self):
-        """Per owner id, True if it is on a layer that is on and thawed; None
-        when no layer is hidden (nothing to leave out).
+        """Per owner id, True if it is on a layer that is on and thawed, and
+        in no insert on a frozen one; None when no layer is hidden (nothing
+        to leave out).
 
         What the user cannot see is not snapped to, as the pick already
         refuses it (#97). Decided at query time, not when the cache is built:
         the layer panel turns a layer on or off without rebuilding the
         caches, so a layer turned back on snaps again at once."""
-        hidden = self._hidden_layers()
+        hidden, frozen = self._hidden_layers()
         if not hidden:
             return None
-        key = (hidden, self._layers_version)
+        key = (hidden, frozen, self._layers_version)
         if self._mask_key != key:
             self._mask = np.fromiter(
-                (name not in hidden for name in self._owner_layers),
-                dtype=bool, count=len(self._owner_layers))
+                (layer not in hidden and not (inside and inside & frozen)
+                 for layer, inside in self._owner_keys),
+                dtype=bool, count=len(self._owner_keys))
             self._mask_key = key
         return self._mask
+
+    def _objects(self, oidx):
+        """The object each of these ids belongs to: what an insert draws is
+        one object, whatever the layers, and does not cross itself."""
+        if not len(oidx):
+            return oidx
+        return np.fromiter((self._owner_first[i] for i in oidx),
+                           dtype=np.int32, count=len(oidx))
 
     @staticmethod
     def _shown(visible, rows, oidx):
@@ -191,7 +249,8 @@ class SnapEngine:
         return rows[keep], oidx[keep]
 
     def _ids_of(self, handles) -> np.ndarray:
-        ids = [self._owner_ids[h] for h in handles if h in self._owner_ids]
+        ids = [i for h in handles if h in self._owner_ids
+               for i in self._owner_ids[h].values()]
         return np.asarray(ids, dtype=np.int32)
 
     # -- extraction -----------------------------------------------------------
@@ -545,9 +604,11 @@ class SnapEngine:
             return False
         host = getattr(e.doc, "_ingecad_document", None) or self.document
         found = False
+        # what is on layer L of drawing X follows this one's layer "X|L"
         for child in xrefs.virtual_entities(e, host):
             found = True
-            self._extract(child, oid, segs, seg_o, circles, circle_o,
+            layer = f"{e.dxf.name}|{child.dxf.get('layer', '0')}"
+            self._extract(child, self._part(oid, layer), segs, seg_o, circles, circle_o,
                           arcs, arc_o, points, point_o,
                           curves, curve_o, targets, target_o)
         return found
@@ -557,9 +618,10 @@ class SnapEngine:
     _BLOCK_DEPTH = 8
 
     def _block_local(self, block, depth: int = 0):
-        """A block definition's snap geometry in its own coordinates, as
-        arrays, extracted once per build and reused by every insert of it.
-        A drawing with a thousand inserts of one block pays one walk."""
+        """A block definition's snap geometry in its own coordinates: the
+        arrays, the ids of their rows, and what each id is (_LocalIds).
+        Extracted once per build and reused by every insert of it: a drawing
+        with a thousand inserts of one block pays one walk."""
         cache = self._blocks()
         name = block.name
         local = cache.get(name)
@@ -569,26 +631,27 @@ class SnapEngine:
             return None
         self._block_stack.add(name)
         chunks, self._chunks = self._chunks, None    # into these lists
+        outer, self._local = self._local, _LocalIds()
         lists = [[] for _ in range(12)]
-        segs, seg_o, circles, circle_o, arcs, arc_o, points, point_o, \
-            curves, curve_o, targets, target_o = lists
-        for part in block:
-            kind = part.dxftype()
-            if kind == "ATTDEF":
-                continue          # a definition: the insert shows its ATTRIB
-            if kind == "INSERT":
-                self._insert_children(part, 0, *lists, depth=depth + 1)
-            self._extract(part, 0, segs, seg_o, circles, circle_o,
-                          arcs, arc_o, points, point_o,
-                          curves, curve_o, targets, target_o)
-        local = (np.asarray(segs, dtype=np.float64).reshape(-1, 4),
-                 np.asarray(circles, dtype=np.float64).reshape(-1, 3),
-                 np.asarray(arcs, dtype=np.float64).reshape(-1, 5),
-                 np.asarray(points, dtype=np.float64).reshape(-1, 2),
-                 np.asarray(curves, dtype=np.float64).reshape(-1, 4),
-                 np.asarray(targets, dtype=np.float64).reshape(-1, 3))
-        self._chunks = chunks
-        self._block_stack.discard(name)
+        try:
+            for part in block:
+                kind = part.dxftype()
+                if kind == "ATTDEF":
+                    continue      # a definition: the insert shows its ATTRIB
+                oid = self._local.id_for(
+                    (str(part.dxf.get("layer", "0")).upper(), frozenset()))
+                if kind == "INSERT":
+                    self._insert_children(part, oid, *lists, depth=depth + 1)
+                self._extract(part, oid, *lists)
+            rows = tuple(
+                np.asarray(values, dtype=np.float64).reshape(-1, width)
+                for values, width in zip(lists[::2], (4, 3, 5, 2, 4, 3)))
+            owners = tuple(np.asarray(ids, dtype=np.int32) for ids in lists[1::2])
+            local = rows, owners, self._local.keys
+        finally:
+            self._local = outer
+            self._chunks = chunks
+            self._block_stack.discard(name)
         cache[name] = local
         return local
 
@@ -599,7 +662,8 @@ class SnapEngine:
         drawings-as-blocks cost 0.3 s to walk, and an edit that rebuilds
         the index must not pay that again. ``blocks_revision`` (bumped by
         History for anything that changes a definition) retires it."""
-        return shared_cache(self.document, "_snap_block_cache")
+        return shared_cache(self.document, "_snap_block_cache",
+                            self._names_revision())
 
     def _insert_children(self, e, oid, segs, seg_o, circles, circle_o,
                          arcs, arc_o, points, point_o, curves, curve_o,
@@ -618,7 +682,8 @@ class SnapEngine:
                 return
             for attrib in e.attribs:
                 if not attrib.is_invisible:
-                    self._extract(attrib, oid, *lists)
+                    self._extract(attrib, self._part(
+                        oid, attrib.dxf.get("layer", "0")), *lists)
             if e.mcount > 1:                       # MINSERT: each copy
                 for copy in e.multi_insert():
                     self._one_insert(copy, oid, lists, depth)
@@ -640,16 +705,21 @@ class SnapEngine:
             # Stretched or tilted: circles are no longer circles. Walk the
             # insert's own transformed copies.
             for child in e.virtual_entities():
+                cid = self._part(oid, child.dxf.get("layer", "0"))
                 if child.dxftype() == "INSERT":
-                    self._insert_children(child, oid, *lists, depth=depth + 1)
-                self._extract(child, oid, *lists)
+                    self._insert_children(child, cid, *lists, depth=depth + 1)
+                self._extract(child, cid, *lists)
             return
         local = self._block_local(block, depth)
         if local is None:
             return
         segs, seg_o, circles, circle_o, arcs, arc_o, points, point_o, \
             curves, curve_o, targets, target_o = lists
-        l_segs, l_circles, l_arcs, l_points, l_curves, l_targets = local
+        (l_segs, l_circles, l_arcs, l_points, l_curves, l_targets), owners, \
+            keys = local
+        ids = np.array([self._part(oid, *key) for key in keys], dtype=np.int32)
+        o_segs, o_circles, o_arcs, o_points, o_curves, o_targets = (
+            ids[o] if len(o) else o for o in owners)
         rot = math.radians(float(e.dxf.get("rotation", 0.0)))
         cos_r, sin_r = math.cos(rot), math.sin(rot)
         a = np.array([[cos_r * sx, -sin_r * sy],
@@ -663,20 +733,20 @@ class SnapEngine:
 
         if len(l_segs):
             moved = np.hstack((xy(l_segs[:, :2]), xy(l_segs[:, 2:])))
-            self._emit("segs", moved, oid, segs, seg_o)
+            self._emit("segs", moved, o_segs, segs, seg_o)
         if len(l_curves):
             moved = np.hstack((xy(l_curves[:, :2]), xy(l_curves[:, 2:])))
-            self._emit("curves", moved, oid, curves, curve_o)
+            self._emit("curves", moved, o_curves, curves, curve_o)
         if len(l_points):
-            self._emit("points", xy(l_points), oid, points, point_o)
+            self._emit("points", xy(l_points), o_points, points, point_o)
         if len(l_targets):
             moved = np.column_stack((xy(l_targets[:, :2]), l_targets[:, 2]))
-            self._emit("targets", moved, oid, targets, target_o)
+            self._emit("targets", moved, o_targets, targets, target_o)
         scale = abs(sx)
         if len(l_circles):
             moved = np.column_stack((xy(l_circles[:, :2]),
                                      l_circles[:, 2] * scale))
-            self._emit("circles", moved, oid, circles, circle_o)
+            self._emit("circles", moved, o_circles, circles, circle_o)
         if len(l_arcs):
             centres = xy(l_arcs[:, :2])
             sweep = l_arcs[:, 4] - l_arcs[:, 3]
@@ -688,7 +758,7 @@ class SnapEngine:
             a0 = np.mod(np.arctan2(direction[:, 1], direction[:, 0]), math.tau)
             moved = np.column_stack((centres, l_arcs[:, 2] * scale,
                                      a0, a0 + sweep))
-            self._emit("arcs", moved, oid, arcs, arc_o)
+            self._emit("arcs", moved, o_arcs, arcs, arc_o)
 
     _CHUNK_KEYS = ("segs", "circles", "arcs", "points", "curves", "targets")
     #: chunk key -> (rows attribute, owner-index attribute)
@@ -699,15 +769,15 @@ class SnapEngine:
                "curves": ("_curves", "_curve_oidx"),
                "targets": ("_targets", "_target_oidx")}
 
-    def _emit(self, key, rows, oid, values, owners) -> None:
+    def _emit(self, key, rows, ids, values, owners) -> None:
         """A transformed block's rows: kept as one array while a build
         collects (no per-row Python lists for 170 000 segments), else
         appended to the lists."""
         if self._chunks is not None:
-            self._chunks[key].append((rows, oid))
+            self._chunks[key].append((rows, ids))
             return
         values.extend(rows.tolist())
-        owners.extend([oid] * len(rows))
+        owners.extend(ids.tolist())
 
     def _merged(self, key, values, owners, width):
         rows = np.asarray(values, dtype=np.float64).reshape(-1, width)
@@ -715,17 +785,17 @@ class SnapEngine:
         chunks = self._chunks[key] if self._chunks is not None else []
         if chunks:
             rows = np.vstack([rows] + [c for c, _ in chunks])
-            oidx = np.concatenate(
-                [oidx] + [np.full(len(c), o, dtype=np.int32)
-                          for c, o in chunks])
+            oidx = np.concatenate([oidx] + [o for _, o in chunks])
         return rows, oidx
 
     def _build(self) -> None:
         self._chunks = {key: [] for key in self._CHUNK_KEYS}
         self._owners = []
         self._owner_ids = {}
-        self._owner_layers = []
+        self._owner_first = []
+        self._owner_keys = []
         self._layers_version += 1
+        self._built_names = self._names_revision()
         segs: list = []
         seg_o: list = []
         circles: list = []
@@ -788,7 +858,7 @@ class SnapEngine:
         that rebuild is the per-click lag. No-op while dirty: the pending
         rebuild will pick the entities up anyway.
         """
-        if self._dirty:
+        if self._stale():
             return
         # a block's transformed rows stay arrays, as in _build: turning a
         # pasted plan's 170 000 block segments into Python lists and back
@@ -858,7 +928,7 @@ class SnapEngine:
         A pure translation needs no re-extraction at all — O(rows), pure
         NumPy, no ezdxf calls. No-op while dirty.
         """
-        if self._dirty:
+        if self._stale():
             return
         ids = self._ids_of(handles)
         if not len(ids):
@@ -893,7 +963,7 @@ class SnapEngine:
         O(touched); the full rebuild walks every LWPOLYLINE in the drawing.
         No-op while dirty.
         """
-        if self._dirty:
+        if self._stale():
             return
         ids = self._ids_of(handles)
         if not len(ids):
@@ -928,7 +998,7 @@ class SnapEngine:
         ``("line", end, unit)`` -- the direction leading out of the line at
         that end -- or ``("arc", center, radius, end, a0, a1)``. None if
         none. Vectorized: it runs on every mouse move."""
-        if self._dirty:
+        if self._stale():
             self._build()
         cx, cy = cursor
         best = None
@@ -972,7 +1042,7 @@ class SnapEngine:
     def line_direction(self, cursor, threshold: float):
         """The unit direction of the straight segment under the cursor, for
         PAR, or None."""
-        if self._dirty:
+        if self._stale():
             self._build()
         cx, cy = cursor
         lines, _, _ = self._near_lines(cx, cy, threshold)
@@ -1025,7 +1095,7 @@ class SnapEngine:
         but not committed yet (Tool.drawn_segments), snapped like the
         drawing's own.
         """
-        if self._dirty:
+        if self._stale():
             self._build()
         cx, cy = cursor
         best: Optional[tuple[tuple, float, SnapHit]] = None
@@ -1056,6 +1126,8 @@ class SnapEngine:
             self._circles, self._circle_oidx, cx, cy, threshold))
         arcs, arc_oids = self._shown(visible, *self._near_round(
             self._arcs, self._arc_oidx, cx, cy, threshold))
+        circle_oids = self._objects(circle_oids)
+        arc_oids = self._objects(arc_oids)
 
         # ONE bounds pass selects the segments near the cursor; every snap
         # kind below works on those candidates only.
@@ -1067,6 +1139,7 @@ class SnapEngine:
                     & (b[:, 1] - threshold <= cy) & (b[:, 3] + threshold >= cy))
             segs, seg_oids = self._shown(
                 visible, self._segs[near], self._seg_oidx[near])
+            seg_oids = self._objects(seg_oids)
         if drawn:
             extra = np.asarray(drawn, dtype=float).reshape(-1, 4)
             lo_x = np.minimum(extra[:, 0], extra[:, 2])
@@ -1091,6 +1164,7 @@ class SnapEngine:
                     & (b[:, 1] - threshold <= cy) & (b[:, 3] + threshold >= cy))
             curves, curve_oids = self._shown(
                 visible, self._curves[near], self._curve_oidx[near])
+            curve_oids = self._objects(curve_oids)
         # Exact targets a curve owns (its ends, its midpoint, a centre, the
         # quadrants), already filtered to the cursor's reach.
         targets = np.empty((0, 3))
@@ -1231,6 +1305,7 @@ class SnapEngine:
         # INT or NEA within reach of the cursor lies on that piece. They go
         # FIRST, so the pairwise cap below never drops them.
         lines, line_oids, feet = self._near_lines(cx, cy, threshold)
+        line_oids = self._objects(line_oids)
         if len(lines):
             half = 2.0 * threshold
             lo = np.where(lines[:, 4] > 0, feet - half, np.maximum(feet - half, 0.0))
