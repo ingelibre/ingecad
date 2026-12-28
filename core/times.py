@@ -26,6 +26,7 @@ _begin = time.perf_counter()
 STALL_S = 0.3
 _file = None
 _timer = None
+_profile = None
 
 
 def start() -> None:
@@ -48,6 +49,31 @@ def mark(what: str) -> None:
             _file.write(f"{time.perf_counter() - _begin:8.3f}  {what}\n")
         except (OSError, ValueError):
             pass
+
+
+def profile() -> None:
+    """With ``INGECAD_TIMES_PROFILE=1`` besides, tell which functions the
+    start was spent in. (It makes Python itself twice as slow.)"""
+    global _profile
+    if _file is None or os.environ.get("INGECAD_TIMES_PROFILE", "") != "1":
+        return
+    import cProfile
+
+    _profile = cProfile.Profile()
+    _profile.enable()
+
+
+def profile_done() -> None:
+    global _profile
+    if _profile is None:
+        return
+    import pstats
+
+    _profile.disable()
+    told = pstats.Stats(_profile, stream=_file)
+    _profile = None
+    told.sort_stats("tottime").print_stats(45)
+    told.sort_stats("cumtime").print_stats(110)
 
 
 def _stacks() -> str:

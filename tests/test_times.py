@@ -41,3 +41,13 @@ def test_a_stall_is_written_with_its_stack(tmp_path):
 def test_nothing_is_written_unasked(tmp_path):
     _run(TMPDIR=str(tmp_path))
     assert not list(tmp_path.iterdir())
+
+
+def test_the_start_is_profiled_when_asked(tmp_path):
+    out = tmp_path / "times.txt"
+    program = ("from core import times; times.start(); times.profile(); "
+               "sorted(range(400000)); times.profile_done()")
+    subprocess.run([sys.executable, "-c", program], cwd=ROOT, check=True,
+                   env={**os.environ, "INGECAD_TIMES": str(out),
+                        "INGECAD_TIMES_PROFILE": "1"}, timeout=60)
+    assert "sorted" in out.read_text()
