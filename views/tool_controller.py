@@ -542,8 +542,13 @@ class ToolController(QObject):
         self._grips_cache = None
         self.window.viewport.clear_stamps()
         # warm the caches in the background so the FIRST pick/hover on a big
-        # drawing does not pay the full modelspace walk synchronously
-        self._start_warmer(document)
+        # drawing does not pay the full modelspace walk synchronously -- once
+        # an opened one (``flatten``) is on the screen, panels and all: the
+        # warmer took the interpreter from their painting
+        if flatten and self._big_space():
+            self.big_edits.warm_in(300)
+        else:
+            self._start_warmer(document)
         self.selection = set()
         self._selecting_for = None
         self._window_anchor = None

@@ -20,6 +20,18 @@ import pytest
 from core import gc_guard
 
 
+@pytest.fixture(autouse=True)
+def _nothing_held():
+    """A test before this one may have opened a drawing (gc_guard.hold)."""
+    from PySide6.QtCore import QCoreApplication
+
+    app = QCoreApplication.instance()
+    end = time.monotonic() + 5
+    while app is not None and gc_guard.pauses() and time.monotonic() < end:
+        app.processEvents()
+        time.sleep(0.005)
+
+
 def test_paused_switches_the_collector_off_while_any_worker_runs():
     assert gc.isenabled() and gc_guard.pauses() == 0
     with gc_guard.paused():
@@ -269,3 +281,18 @@ def test_every_worker_is_started_through_the_guard():
                 if bare.search(line):
                     found.append(f"{path.relative_to(root)}:{n}: {line.strip()}")
     assert not found, "start these with gc_guard.start():\n" + "\n".join(found)
+
+
+def test_hold_keeps_the_collector_off_until_its_time(qapp):
+    """What a worker hands over is painted before the collection its end
+    brings, 0.17 s on a big plan."""
+    assert gc.isenabled()
+    gc_guard.hold(80)
+    with gc_guard.paused():                      # a worker comes and goes
+        pass
+    assert not gc.isenabled() and gc_guard.pauses() == 1
+    end = time.monotonic() + 5
+    while gc_guard.pauses() and time.monotonic() < end:
+        qapp.processEvents()
+        time.sleep(0.005)
+    assert gc.isenabled() and gc_guard.pauses() == 0

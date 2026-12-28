@@ -266,7 +266,7 @@ def _window(qapp, tmp_path):
     win.show()
     win.open_path(host)
     _wait(qapp, win)
-    while win.tools._warmers:
+    while win.tools._warming():
         qapp.processEvents()
     return win
 

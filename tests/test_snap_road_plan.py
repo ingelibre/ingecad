@@ -131,7 +131,7 @@ def _wait_warmers(win):
     from PySide6.QtWidgets import QApplication
 
     deadline = time.monotonic() + 20
-    while win.tools._warmers and time.monotonic() < deadline:
+    while win.tools._warming() and time.monotonic() < deadline:
         QApplication.processEvents()
 
 

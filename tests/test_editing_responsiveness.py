@@ -282,7 +282,7 @@ def test_hovering_while_the_caches_warm_never_builds_them(win, monkeypatch):
 
     from PySide6.QtWidgets import QApplication
     deadline = time.monotonic() + 20
-    while tools._warmers and time.monotonic() < deadline:
+    while tools._warming() and time.monotonic() < deadline:
         QApplication.processEvents()                  # the open's own warmer
     tools._invalidate_geometry()
     tools.start_tool("LINE")
@@ -318,7 +318,7 @@ def _drain_warmers(win):
 
     from PySide6.QtWidgets import QApplication
     deadline = time.monotonic() + 20
-    while win.tools._warmers and time.monotonic() < deadline:
+    while win.tools._warming() and time.monotonic() < deadline:
         QApplication.processEvents()
 
 

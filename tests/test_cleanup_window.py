@@ -27,7 +27,7 @@ def _window(qapp):
     msp.add_circle((50, 50), 5)
     # the entities went in behind the Commands' back: let the warmer that
     # new_document started land (its index is empty) and rebuild after it
-    while win.tools._warmers:
+    while win.tools._warming():
         qapp.processEvents()
     win.tools._invalidate_geometry()
     return win, win.tools

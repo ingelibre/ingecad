@@ -7596,6 +7596,9 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
 
     def _show_document(self, document: Document, scene) -> None:
         """A drawing read from a file, in a tab, with its scene."""
+        # first the picture; the memory the opening left, after the warmer
+        # that starts in a moment (see attach_document)
+        gc_guard.hold(500)
         self._tab_for_new_document(document)      # a tab of its own (#71)
         self.document = document
         self._autosave_arm()          # a new drawing, a new countdown
@@ -7613,11 +7616,16 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         self._layout_cameras = {}
         # where its author left it, as AutoCAD opens a drawing
         self._show_tab_view(self._active_layout)
+        # attaching announces a change, which fills the Layers tab with the
+        # opened drawing's: once, or half the time the tab took was wasted
+        self._layers_panel_key = None
         self.tools.attach_document(document, flatten=scene.flatten)
         self.refresh_grid_settings()
+        revision = document.revision
         self.plugins.document_opened(document)
-        if self._layers_panel is not None:
-            self._layers_panel.refresh()   # show the opened drawing's layers
+        if self._layers_panel is not None and (
+                self._layers_panel_key is None or document.revision != revision):
+            self._layers_panel.refresh()
         if getattr(self, "_styles_panel", None) is not None:
             self._styles_panel.refresh()   # and its text/dimension styles
         if getattr(self, "_xrefs_panel", None) is not None:

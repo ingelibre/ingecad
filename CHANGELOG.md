@@ -10,6 +10,10 @@
   finishes the lines, polylines, circles, texts and other plain objects by
   itself; whatever it does not recognise goes the way it always did. All in
   all, that same drawing now loads in about 1 s.
+- **Drawings with embedded pictures open in less than half the time**: a 92 MB
+  road plan with 36 photos goes from 8 s to 3.5. And what is opened appears as
+  soon as it is ready, layer list included: the memory clean-up and the
+  selection index, which held it back for up to 0.7 s, now come afterwards.
 - **Drawings are prepared for the screen sooner**: hatch patterns are
   computed by the same Rust library, ten times as fast, and a block's plain
   lines are no longer copied one by one before being drawn. A 5 MB site plan

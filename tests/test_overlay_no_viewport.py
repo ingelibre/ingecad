@@ -14,7 +14,7 @@ from ezdxf.math import Matrix44
 
 def _wait(qapp, win, timeout_s=20.0):
     t0 = time.monotonic()
-    while (win._regen_worker is not None or win.tools._warmers) \
+    while (win._regen_worker is not None or win.tools._warming()) \
             and time.monotonic() - t0 < timeout_s:
         qapp.processEvents()
 

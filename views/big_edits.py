@@ -68,7 +68,6 @@ class BigEdits:
         # drawing of the result, which took three times as long to show.
         self._warm_later = QTimer(tools)
         self._warm_later.setSingleShot(True)
-        self._warm_later.setInterval(100)
         self._warm_later.timeout.connect(self._warm)
 
     def forget(self) -> None:
@@ -242,7 +241,11 @@ class BigEdits:
     def _rebuild_caches(self) -> None:
         """In the background: the cursor waits for them (caches_warming)."""
         self.tools._invalidate_geometry()
-        self._warm_later.start()
+        self.warm_in(100)
+
+    def warm_in(self, ms: int) -> None:
+        """Start the warmer then: what is on its way to the screen first."""
+        self._warm_later.start(ms)
 
     def warming_soon(self) -> bool:
         return self._warm_later.isActive()

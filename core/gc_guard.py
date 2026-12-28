@@ -80,6 +80,35 @@ def paused():
             _enable_on_gui_thread()
 
 
+def hold(ms: int) -> None:
+    """Keep the collector off for ``ms`` more: called on the GUI thread as a
+    worker hands over something to show. The collection its end brings (0.17
+    s after opening a 10 000-entity plan) then runs once that is on the
+    screen, not between it and the user."""
+    global _paused
+    try:
+        from PySide6.QtCore import QCoreApplication, QTimer
+    except ImportError:                       # no Qt at all: nothing to show
+        return
+    app = QCoreApplication.instance()
+    if app is None:
+        return
+    with _lock:
+        _paused += 1
+        if _paused == 1:
+            gc.disable()
+    QTimer.singleShot(ms, app, _release)
+
+
+def _release() -> None:
+    global _paused
+    with _lock:
+        _paused -= 1
+        last = _paused == 0
+    if last:
+        _enable_now()
+
+
 #: Allocations piled up during a pause past which the collection runs
 #: right away, as the background work lands, instead of inside whatever
 #: the user does next.
