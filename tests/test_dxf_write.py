@@ -4,7 +4,7 @@ import ezdxf
 import pytest
 
 from core import document  # noqa: F401 - it installs the writer
-from core import dxf_write, encoding, forked
+from core import dxf_write, encoding, forked, native
 
 
 def test_the_writer_is_installed():
@@ -37,6 +37,17 @@ def _drawing(version="R2010", count=60):
     line.set_xdata("MIO", [(1000, "dato"), (1040, 1.5), (1010, (1.0, 2.0, 3.0))])
     line.new_extension_dict().add_xrecord("X").reset([(90, 5), (310, b"\x01\xff")])
     doc.layout("Layout1").add_viewport((5, 5), (8, 8), (0, 0), 10)
+    msp.add_solid([(0, 0), (1, 0), (0, 1)])               # its 4th point: ezdxf's
+    msp.add_3dface([(0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)])
+    msp.add_polyline2d([(0, 0), (3, 4)], format="xyb").close()
+    msp.add_polyline3d([(0, 0, 1), (3, 4, 2)]).set_xdata("MIO", [(1000, "curva")])
+    msp.add_polymesh((3, 3))
+    msp.add_blockref("PUERTA", (0, 0), dxfattribs={"column_count": 3, "row_count": 2})
+    msp.add_ellipse((0, 0), (3, 0), 0.5).dxf.__dict__["ratio"] = 1.0 + 1e-10
+    msp.add_point((713411.12353515625, 1e16, -1e-5), dxfattribs={"angle": 45})
+    msp.add_circle((1, 1, 5), 2).dxf.extrusion = (0, 0, -1)
+    msp.add_text("un entero", height=1)
+    msp.add_text("\ud83d\ude00 日本", dxfattribs={"layer": "0", "true_color": 0x102030})
     msp.delete_entity(msp[3])
     return doc
 
@@ -114,6 +125,80 @@ def test_a_worker_that_dies_costs_time_not_the_file(tmp_path, monkeypatch):
 
     monkeypatch.setattr(type(doc.modelspace()[0]), "export_dxf", dies)
     assert _bytes(doc, tmp_path / "died.dxf", WAYS["dxf"]) == alone
+
+
+@pytest.fixture
+def without_library(monkeypatch):
+    monkeypatch.setattr(native, "_library", None)
+
+
+@pytest.mark.parametrize("way", WAYS)
+def test_the_bytes_are_ezdxfs_without_the_library(tmp_path, monkeypatch, way, without_library):
+    doc = _drawing()
+    fast = _bytes(doc, tmp_path / "fast.dxf", WAYS[way])
+    with monkeypatch.context() as slow:
+        _as_ezdxf(slow)
+        assert fast == _bytes(doc, tmp_path / "slow.dxf", WAYS[way])
+
+
+compiled = pytest.mark.skipif(native.library() is None,
+                              reason="native/build.sh has not been run")
+
+
+@compiled
+def test_the_library_does_write_them(tmp_path, monkeypatch):
+    """Only what it is not told about goes back to Python."""
+    seen = []
+    real = native.write_entities
+
+    def counted(entities, *args):
+        *args, other = args
+        return real(entities, *args, lambda e, part: seen.append(
+            (e.dxftype(), part)) or other(e, part))
+
+    monkeypatch.setattr(native, "write_entities", counted)
+    _bytes(_drawing(), tmp_path / "a.dxf", WAYS["for dwg"])
+    whole = {kind for kind, part in seen if part == 0}
+    assert not whole & (native.WRITTEN - {"INSERT", "ELLIPSE", "SOLID"})
+    assert ("LINE", 1) in seen and ("LINE", 2) in seen and "HATCH" in whole
+
+
+@compiled
+def test_a_number_is_written_as_python_does():
+    import ctypes
+    import random
+    import struct
+
+    random.seed(1)
+    values = [0.0, -0.0, 1.0, 1e15, 1e16, 1e22, 1e-4, 1e-5, 5e-324, 1.7976931348623157e308,
+              713411.12353515625, -0.1, 123456789012345680.0]
+    values += [2.0 ** n for n in range(-1074, 1024)]
+    values += [random.getrandbits(40) / 2 ** random.randrange(40) for _ in range(20000)]
+    values += [v for v in struct.unpack("<20000d", random.randbytes(160000)) if v - v == 0]
+    numbers = native.library().numbers
+    numbers.ingecad_repr.restype = ctypes.c_size_t
+    data = (ctypes.c_double * len(values))(*values)
+    out = ctypes.create_string_buffer(len(values) * 32)
+    used = numbers.ingecad_repr(data, ctypes.c_size_t(len(values)), out)
+    assert out.raw[:used].decode().split() == [repr(v) for v in values]
+
+
+def test_the_line_ends_of_windows(tmp_path, monkeypatch):
+    """There a text file turns each into two characters: the bytes that go
+    around it must not stand out."""
+    doc = _drawing()
+    unix = _bytes(doc, tmp_path / "unix.dxf", WAYS["dxf"])
+    real = open
+
+    def crlf(path, mode="r", *args, **kwargs):
+        if "w" in mode and "b" not in mode:
+            kwargs["newline"] = "\r\n"
+        return real(path, mode, *args, **kwargs)
+
+    monkeypatch.setattr("io.open", crlf)
+    monkeypatch.setattr(dxf_write.os, "linesep", "\r\n")
+    windows = _bytes(doc, tmp_path / "windows.dxf", WAYS["dxf"])
+    assert windows == unix.replace(b"\n", b"\r\n")
 
 
 def test_a_line_break_in_a_value_is_still_refused(tmp_path):

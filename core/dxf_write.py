@@ -8,11 +8,16 @@ hands it to the encoder: 1.7 million times in a 20 MB drawing. Here the
 definitions an object type needs are looked up once, and the text of many
 objects is encoded in one go.
 
-A big drawing is written on several cores besides: forks of this process
+The common entities are written by the native library where there is one
+(core.native.write_entities): ten times faster, and nothing below touches them.
+
+A drawing that is still slow is written on several cores besides: forks of this process
 write runs of objects (core.forked), and what is between them -- header,
 tables, the head and tail of every block -- is written here, around them.
 """
 from __future__ import annotations
+
+import os
 
 from ezdxf.document import Drawing
 from ezdxf.entities.dxfns import DXFNamespace
@@ -21,10 +26,15 @@ from ezdxf.lldxf import types
 from ezdxf.lldxf.attributes import XType
 from ezdxf.lldxf.tagwriter import TagWriter
 
-from core import forked
+from core import forked, native
 
 #: objects written between two trips to the encoder
 _FLUSH = 500
+
+#: entities a space needs for the native library to be worth calling, and
+#: how many it is given at a time
+_NATIVE_FROM = 8
+_NATIVE_PIECE = 20_000
 
 #: (id of the definitions, names) -> (the definitions, one step per name)
 _plans: dict = {}
@@ -52,10 +62,29 @@ class _Text:
         self.ready: dict[int, list[bytes]] = {}
         self.parts: list[str] = []
         self.write = self.parts.append
+        #: the file turns a line end into two characters (Windows); None:
+        #: nothing has been written to tell by
+        self.crlf = False if os.linesep == "\n" else None
 
     def flush(self) -> None:
-        self.stream.write("".join(self.parts))
+        text = "".join(self.parts)
         self.parts.clear()
+        if self.crlf is None and "\n" in text and hasattr(self.stream, "buffer"):
+            self.stream.flush()
+            before = self.stream.buffer.tell()
+            self.stream.write(text)
+            self.stream.flush()
+            self.crlf = self.stream.buffer.tell() - before > len(
+                text.encode(self.stream.encoding, self.stream.errors))
+        else:
+            self.stream.write(text)
+
+    def write_bytes(self, data: bytes) -> None:
+        """Text already encoded, its lines ended by ``\\n``. (The sections'
+        names come before any of it: by then ``crlf`` is known.)"""
+        self.flush()
+        self.stream.flush()
+        self.stream.buffer.write(data.replace(b"\n", b"\r\n") if self.crlf else data)
 
 
 def _plan(definitions, names):
@@ -79,7 +108,8 @@ def _plan(definitions, names):
 
 
 def _export_dxf_attribs(self, tagwriter, attribs) -> None:
-    if type(tagwriter) is not TagWriter:
+    asked = type(tagwriter) is native._Steps
+    if type(tagwriter) is not TagWriter and not asked:
         return _one_by_one(self, tagwriter, attribs)
     names = (attribs,) if isinstance(attribs, str) else tuple(attribs)
     definitions = self.dxfattribs
@@ -88,6 +118,8 @@ def _export_dxf_attribs(self, tagwriter, attribs) -> None:
         plan = _plans[key]
     except KeyError:
         plan = _plans[key] = _plan(definitions, names)
+    if asked:
+        return tagwriter.attributes(plan[1])
     if plan is None:
         return _one_by_one(self, tagwriter, names)
     values = self.__dict__
@@ -128,12 +160,38 @@ def _export_dxf_attribs(self, tagwriter, attribs) -> None:
 def _write_tags(self, tags) -> None:
     write = self._stream.write
     form = types.TAG_STRING_FORMAT
-    plain = types.DXFTag
+    plain, binary = types.DXFTag, types.DXFBinaryTag
     for tag in tags:
         if type(tag) is plain:
             write(form % (tag._code, tag._value))
+        elif type(tag) is binary:            # an embedded picture is thousands
+            write(form % (tag._code, tag._value.hex().upper()))
         else:
             write(tag.dxfstr())
+
+
+def _encoded(text: str, encoding: str, errors: str) -> bytes:
+    # every codepage of a drawing writes ASCII as it is, and UTF-8 is at hand
+    return text.encode() if text.isascii() else text.encode(encoding, errors)
+
+
+def _native(entities, tagwriter, encoding: str, errors: str):
+    """``entities`` as bytes, by the native library; None without it."""
+    if native.library() is None:
+        return None
+    whole = tagwriter._stream
+
+    def other(entity, part: int) -> bytes:
+        text = tagwriter._stream = _Text(None)
+        try:
+            (entity.export_dxf if part == 0 else entity.export_base_class if part == 1
+             else entity.export_xdata)(tagwriter)
+        finally:
+            tagwriter._stream = whole
+        return _encoded("".join(text.parts), encoding, errors)
+
+    return native.write_entities(entities, tagwriter.dxfversion, encoding, errors,
+                                 tagwriter.force_optional, other)
 
 
 def _export_entities(self, tagwriter) -> None:
@@ -144,11 +202,20 @@ def _export_entities(self, tagwriter) -> None:
         return
     ready = stream.ready.pop(id(self), None)
     if ready is not None:
-        stream.flush()
-        stream.stream.flush()
         for data in ready:
-            stream.stream.buffer.write(data)
+            stream.write_bytes(data)
         return
+    if len(self.entities) >= _NATIVE_FROM and getattr(stream.stream, "buffer", None):
+        # a piece at a time: what is written need not be in memory whole
+        entities = list(iter(self))
+        for start in range(0, len(entities), _NATIVE_PIECE):
+            data = _native(entities[start:start + _NATIVE_PIECE], tagwriter,
+                           stream.stream.encoding, stream.stream.errors)
+            if data is None:
+                break                        # there is no library: at start 0
+            stream.write_bytes(data)
+        else:
+            return
     for number, entity in enumerate(iter(self), 1):
         entity.export_dxf(tagwriter)
         if number % _FLUSH == 0:
@@ -156,15 +223,24 @@ def _export_entities(self, tagwriter) -> None:
     stream.flush()
 
 
-def _weight(entity) -> int:
-    """How much there is to write of an object, roughly in LINEs."""
+#: what costs next to nothing with the native library (a POLYLINE has its
+#: vertices, an INSERT its attributes, to look at)
+_BY_LIBRARY = native.WRITTEN - {"POLYLINE", "INSERT"}
+
+
+def _weight(entity) -> float:
+    """How much there is to write of an object, roughly in LINEs of Python."""
     kind = entity.DXFTYPE
+    if kind in _BY_LIBRARY and native.library() is not None:
+        return 0.1 if entity.xdata is None and entity.reactors is None else 0.6
     if kind == "LWPOLYLINE":
         return 1 + len(entity.lwpoints) // 4
     if kind == "HATCH":
         return 12
     if kind in ("POLYLINE", "INSERT"):
-        return 2 + len(entity.vertices if kind == "POLYLINE" else entity.attribs)
+        parts = entity.vertices if kind == "POLYLINE" else entity.attribs
+        each = 1 if native.library() is None else 0.1
+        return (2 + len(parts)) * each
     return 1
 
 
@@ -215,10 +291,13 @@ def _write_in_parallel(doc, tagwriter, stream) -> dict:
         out = []
         for index, start, stop in jobs[number]:
             text = tagwriter._stream = _Text(None)
-            for entity in spaces[index].entities[start:stop]:
-                if entity.is_alive:
+            run = [e for e in spaces[index].entities[start:stop] if e.is_alive]
+            data = _native(run, tagwriter, stream.encoding, stream.errors)
+            if data is None:
+                for entity in run:
                     entity.export_dxf(tagwriter)
-            out.append("".join(text.parts).encode(stream.encoding, stream.errors))
+                data = _encoded("".join(text.parts), stream.encoding, stream.errors)
+            out.append(data)
         return out
 
     parts = forked.run(write, loads, what="save")

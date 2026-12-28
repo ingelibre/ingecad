@@ -6,10 +6,11 @@
 mod hatch;
 mod py;
 mod tags;
+mod write;
 
 /// Bumped when a function changes its signature or its meaning; core/native.py
 /// uses no other number.
 #[no_mangle]
 pub extern "C" fn ingecad_native_abi() -> i32 {
-    3
+    4
 }

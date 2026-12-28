@@ -25,7 +25,7 @@ from core import paths
 logger = logging.getLogger("ingecad")
 
 #: What the functions below expect; `ingecad_native_abi` in native/src/lib.rs.
-ABI = 3
+ABI = 4
 
 _UNTRIED = object()
 _library = _UNTRIED
@@ -62,6 +62,10 @@ def _load() -> Optional[ctypes.PyDLL]:
         found.ingecad_load_tags.argtypes = [
             ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p,
             ctypes.py_object, ctypes.py_object, ctypes.py_object]
+        found.ingecad_write_entities.restype = ctypes.py_object
+        found.ingecad_write_entities.argtypes = [
+            ctypes.py_object, ctypes.py_object, ctypes.py_object, ctypes.py_object,
+            ctypes.c_int, ctypes.py_object, ctypes.py_object]
         # numbers in, numbers out: the same file, called with the GIL released
         numbers = ctypes.CDLL(str(path))
         doubles, size = ctypes.POINTER(ctypes.c_double), ctypes.c_size_t
@@ -233,6 +237,112 @@ def read_dxf(data: bytes, encoding: str):
 
     _teach_loader()
     return Drawing.from_tags(_Grouped(groups))
+
+
+#: Entity types whose text the library writes by itself.
+WRITTEN = frozenset(("LINE", "POINT", "CIRCLE", "ARC", "INSERT", "TEXT", "SOLID", "TRACE",
+                     "3DFACE", "LWPOLYLINE", "POLYLINE", "VERTEX", "SEQEND", "ELLIPSE",
+                     "ATTRIB", "ATTDEF"))
+#: (class, flags or None, version) -> what it writes, or None
+_told: dict = {}
+
+
+class _Steps(list):
+    """Stands in for the tag writer while a type is asked what it writes."""
+
+    force_optional = False
+    write_handles = True
+
+    def __init__(self, version: str) -> None:
+        super().__init__()
+        self.dxfversion = version
+
+    def write_tag2(self, code: int, value) -> None:
+        self.append((0, b"%3d\n%s\n" % (code, str(value).encode("ascii"))))
+
+    def write_tags(self, tags) -> None:
+        self.append((3,))                    # a polyline's points: nothing else has any
+
+    def attributes(self, plan) -> None:
+        """The attributes core.dxf_write is asked for, by its own plan."""
+        kinds = {str: 0, int: 1, float: 2, None: 3}
+        for (name, _attrib, head, cast, optional, default, callback, flat, since) in plan:
+            if self.dxfversion < since:
+                continue
+            if callback:
+                if name != "count":
+                    raise LookupError(name)
+                self.append((2, head.encode()))
+                continue
+            heads = tuple(h.encode() for h in (head if cast is None else (head,) * 3))
+            self.append((1, sys.intern(name), heads, 4 if flat else kinds[cast],
+                         int(optional), default))
+
+
+def _steps(entity, flags: int, version: str):
+    """What the type of ``entity`` writes: asked of ezdxf, not copied from it.
+    ``(flagged, parts, needed, bounded, steps)`` or None: Python writes it."""
+    from ezdxf.entities import DXFEntity, Insert, LWPolyline, Polyline
+
+    cls = type(entity)
+    kind = cls.DXFTYPE
+    own_export = {"POLYLINE": Polyline, "INSERT": Insert}.get(kind, DXFEntity).export_dxf
+    own_check = (LWPolyline if kind == "LWPOLYLINE" else DXFEntity).preprocess_export
+    if (kind not in WRITTEN or version < "AC1015"
+            # there they carry more than attributes
+            or (kind in ("ATTRIB", "ATTDEF") and version >= "AC1032")
+            or cls.export_dxf is not own_export
+            or cls.preprocess_export is not own_check
+            or cls.export_base_class is not DXFEntity.export_base_class
+            or cls.export_xdata is not DXFEntity.export_xdata):
+        return None
+    flagged = kind in ("POLYLINE", "VERTEX")
+    key = cls, flags if flagged else None, version, cls.export_entity
+    if key not in _told:
+        try:
+            model = cls()
+            needed = ("vtx2", "vtx3") if kind in ("SOLID", "TRACE", "3DFACE") else ()
+            for name in needed:
+                model.dxf.set(name, (0, 0, 0))
+            bounded = ()
+            if kind == "ELLIPSE":            # ezdxf corrects it, or refuses
+                needed, bounded = ("ratio",), (("ratio", 1e-10, 1.0),)
+                model.dxf.ratio = 0.5
+            elif kind == "INSERT":           # else it is another subclass
+                bounded = tuple((n, float("-inf"), 1.0)
+                                for n in ("column_count", "row_count"))
+            if flagged:
+                model.dxf.flags = flags
+            steps = _Steps(version)
+            steps.append((0, b"  0\n%s\n" % kind.encode()))
+            model.export_entity(steps)
+            if kind == "INSERT":
+                name = next(i for i, s in enumerate(steps)
+                            if s == (0, b"100\nAcDbBlockReference\n"))
+                steps.insert(name + 1, (4, b" 66\n1\n"))
+            _told[key] = (int(flagged), {"POLYLINE": 1, "INSERT": 2}.get(kind, 0),
+                          tuple(map(sys.intern, needed)),
+                          bounded, tuple(steps))
+        except Exception as exc:             # noqa: BLE001 - another ezdxf
+            logger.warning("%s is written by ezdxf alone: %r", kind, exc)
+            _told[key] = None
+    return _told[key]
+
+
+def write_entities(entities, version: str, encoding: str, errors: str, force: bool,
+                   other) -> Optional[bytes]:
+    """The text of ``entities`` in a DXF, encoded, line ends ``\\n``; None
+    without the library. ``other(entity, part)`` gives the bytes of what is
+    out of the ordinary: the entity (0), its head (1) or its tail (2)."""
+    found = library()
+    if found is None:
+        return None
+    from ezdxf.math import Vec2, Vec3
+
+    return found.ingecad_write_entities(
+        tuple(entities), (float, int, str, Vec3, Vec2, None, str.encode),
+        encoding, errors, int(force),
+        lambda entity, flags: _steps(entity, flags, version), other)
 
 
 class HatchBoundary:

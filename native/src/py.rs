@@ -33,8 +33,43 @@ extern "C" {
     pub fn PyObject_CallObject(f: P, args: P) -> P;
     pub fn PyType_GenericAlloc(t: P, n: isize) -> P;
     pub fn PyBool_FromLong(v: std::os::raw::c_long) -> P;
+    pub fn PyUnicode_InternFromString(s: *const c_char) -> P;
+    pub fn PyUnicode_AsUTF8AndSize(o: P, n: *mut isize) -> *const c_char;
+    pub fn PyDict_GetItemWithError(d: P, key: P) -> P;
+    pub fn PyErr_Occurred() -> P;
+    pub fn PyErr_Clear();
+    pub fn PyObject_GetAttr(o: P, name: P) -> P;
+    pub fn PyObject_Type(o: P) -> P;
+    pub fn PyObject_RichCompareBool(a: P, b: P, op: c_int) -> c_int;
+    pub fn PyFloat_AsDouble(o: P) -> f64;
+    pub fn PySequence_Tuple(o: P) -> P;
+    pub fn PyObject_GetBuffer(o: P, view: *mut Buffer, flags: c_int) -> c_int;
+    pub fn PyBuffer_Release(view: *mut Buffer);
     pub fn PyEval_SaveThread() -> *mut c_void;
     pub fn PyEval_RestoreThread(state: *mut c_void);
+}
+
+/// `Py_buffer`, whose layout the stable ABI fixes (3.11+).
+#[repr(C)]
+pub struct Buffer {
+    pub buf: *mut c_void,
+    pub obj: P,
+    pub len: isize,
+    pub itemsize: isize,
+    pub readonly: c_int,
+    pub ndim: c_int,
+    pub format: *mut c_char,
+    pub shape: *mut isize,
+    pub strides: *mut isize,
+    pub suboffsets: *mut isize,
+    pub internal: *mut c_void,
+}
+
+impl Buffer {
+    pub fn empty() -> Buffer {
+        // SAFETY: null pointers and zeros, which is how Python wants it
+        unsafe { std::mem::zeroed() }
+    }
 }
 
 /// The bytes of a bytes object, for as long as it lives.
