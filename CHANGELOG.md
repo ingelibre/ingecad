@@ -57,6 +57,10 @@
 - **Multileaders in a DWG**: one drawn in a new drawing was lost when it was
   saved as DWG. Those of a plan in a recent format lost their scale and the
   angle of their text.
+- **Dynamic blocks are saved whole in a DWG**: their parameters, such as a
+  rotation, a stretch or a list of visible states, were lost, and the block
+  stopped being dynamic in other CAD programs. Only the tables of a lookup
+  are still left out.
 - **The data other programs keep in a drawing** (extension records) is saved
   whole in a DWG. Some of it was dropped, and plans of recent versions were
   then refused as damaged.

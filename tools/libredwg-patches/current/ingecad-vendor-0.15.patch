@@ -1548,3 +1548,147 @@ index 9aa0492..d0481ff 100644
            break;
          case DWG_VT_REAL:
            VALUE_RD (rbuf->value.dbl, dxftype);
+--- a/src/classes.inc
++++ b/src/classes.inc
+@@ -376,12 +376,12 @@
+   UNSTABLE_CLASS     (ACTION, GRADIENT_BACKGROUND)
+   UNSTABLE_CLASS     (ACTION, IMAGE_BACKGROUND)
+   UNSTABLE_CLASS_DXF (ACTION, IBL_BACKGROUND, RAPIDRTRENDERENVIRONMENT)
+-  UNSTABLE_CLASS     (ACTION, BLOCKLINEARPARAMETER)
+-  UNSTABLE_CLASS     (ACTION, BLOCKROTATIONPARAMETER)
+-  UNSTABLE_CLASS     (ACTION, BLOCKXYPARAMETER)
+-  UNSTABLE_CLASS     (ACTION, BLOCKVISIBILITYPARAMETER)
+-  UNSTABLE_CLASS     (ACTION, BLOCKPOLARPARAMETER)
+-  UNSTABLE_CLASS     (ACTION, BLOCKPOLARGRIP)
++  UNSTABLE_CLASS_DXF_ALLOW_DXF (ACTION, BLOCKLINEARPARAMETER, BLOCKLINEARPARAMETER)
++  UNSTABLE_CLASS_DXF_ALLOW_DXF (ACTION, BLOCKROTATIONPARAMETER, BLOCKROTATIONPARAMETER)
++  UNSTABLE_CLASS_DXF_ALLOW_DXF (ACTION, BLOCKXYPARAMETER, BLOCKXYPARAMETER)
++  UNSTABLE_CLASS_DXF_ALLOW_DXF (ACTION, BLOCKVISIBILITYPARAMETER, BLOCKVISIBILITYPARAMETER)
++  UNSTABLE_CLASS_DXF_ALLOW_DXF (ACTION, BLOCKPOLARPARAMETER, BLOCKPOLARPARAMETER)
++  UNSTABLE_CLASS_DXF_ALLOW_DXF (ACTION, BLOCKPOLARGRIP, BLOCKPOLARGRIP)
+   UNSTABLE_CLASS_DXF (ACTION, FCFOBJECTCONTEXTDATA, ACDB_FCFOBJECTCONTEXTDATA_CLASS)
+ 
+   UNSTABLE_CLASS_DXF (ACTION, ASSOCOSNAPPOINTREFACTIONPARAM, ACDBASSOCOSNAPPOINTREFACTIONPARAM)
+@@ -400,17 +400,17 @@
+ 
+   UNSTABLE_CLASS     (ACTION, BLOCKALIGNEDCONSTRAINTPARAMETER)
+   UNSTABLE_CLASS     (ACTION, BLOCKANGULARCONSTRAINTPARAMETER)
+-  UNSTABLE_CLASS     (ACTION, BLOCKARRAYACTION)
++  UNSTABLE_CLASS_DXF_ALLOW_DXF (ACTION, BLOCKARRAYACTION, BLOCKARRAYACTION)
+   UNSTABLE_CLASS     (ACTION, BLOCKDIAMETRICCONSTRAINTPARAMETER)
+   UNSTABLE_CLASS     (ACTION, BLOCKLINEARCONSTRAINTPARAMETER)
+   UNSTABLE_CLASS     (ACTION, BLOCKRADIALCONSTRAINTPARAMETER)
+-  UNSTABLE_CLASS     (ACTION, BLOCKLOOKUPACTION)
+-  UNSTABLE_CLASS     (ACTION, BLOCKLOOKUPPARAMETER)
+-  UNSTABLE_CLASS     (ACTION, BLOCKPOINTPARAMETER)
+-  UNSTABLE_CLASS     (ACTION, BLOCKPOLARSTRETCHACTION)
+-  UNSTABLE_CLASS     (ACTION, BLOCKSTRETCHACTION)
++  UNSTABLE_CLASS     (ACTION, BLOCKLOOKUPACTION) // its texts are misread
++  UNSTABLE_CLASS_DXF_ALLOW_DXF (ACTION, BLOCKLOOKUPPARAMETER, BLOCKLOOKUPPARAMETER)
++  UNSTABLE_CLASS_DXF_ALLOW_DXF (ACTION, BLOCKPOINTPARAMETER, BLOCKPOINTPARAMETER)
++  UNSTABLE_CLASS_DXF_ALLOW_DXF (ACTION, BLOCKPOLARSTRETCHACTION, BLOCKPOLARSTRETCHACTION)
++  UNSTABLE_CLASS_DXF_ALLOW_DXF (ACTION, BLOCKSTRETCHACTION, BLOCKSTRETCHACTION)
+   UNSTABLE_CLASS     (ACTION, BLOCKUSERPARAMETER)
+-  UNSTABLE_CLASS     (ACTION, BLOCKXYGRIP)
++  UNSTABLE_CLASS_DXF_ALLOW_DXF (ACTION, BLOCKXYGRIP, BLOCKXYGRIP)
+ 
+   UNSTABLE_CLASS_DXF (ACTION, POINTCLOUD, ACDBPOINTCLOUD)	/* ent */
+   UNSTABLE_CLASS_DXF (ACTION, POINTCLOUDEX, ACDBPOINTCLOUDEX)	/* ent */
+--- a/src/in_dxf.c
++++ b/src/in_dxf.c
+@@ -10011,7 +10011,8 @@
+         {
+           pair = dxf_read_pair (dat);
+           EXPECT_DXF (obj->name, o->deps[i], 330);
+-          o->deps[i] = dwg_add_handleref (dwg, 5, pair->value.u, obj);
++          // absolute, as all handles of these objects
++          o->deps[i] = dwg_add_handleref (dwg, 4, pair->value.u, NULL);
+           LOG_TRACE ("%s.deps[%d] = " FORMAT_REF " [H 330]\n", obj->name, i,
+                      ARGS_REF (o->deps[i]));
+           dxf_free_pair (pair);
+@@ -10100,6 +10101,33 @@
+ // starts with 100
+ // returns NULL on success
+ static Dxf_Pair *
++add_AcDbBlockArrayAction (Dwg_Object *restrict obj, Bit_Chain *restrict dat)
++{
++  Dwg_Object_BLOCKARRAYACTION *o = obj->tio.object->tio.BLOCKARRAYACTION;
++  Dxf_Pair *pair;
++  for (int i = 0; i < 4; i++)
++    {
++      pair = dxf_read_pair (dat);
++      EXPECT_DXF (obj->name, o->conn_pts[i].code, 92 + i);
++      o->conn_pts[i].code = pair->value.u;
++      dxf_free_pair (pair);
++    }
++  for (int i = 0; i < 4; i++)
++    {
++      pair = dxf_read_pair (dat);
++      EXPECT_DXF (obj->name, o->conn_pts[i].name, 301 + i);
++      free (o->conn_pts[i].name);
++      o->conn_pts[i].name = strdup (pair->value.s.ptr);
++      dxf_free_pair (pair);
++    }
++  FIELD_BD (column_offset, 140);
++  FIELD_BD (row_offset, 141);
++  return NULL;
++}
++
++// starts with 100
++// returns NULL on success
++static Dxf_Pair *
+ add_AcDbBlockRotationAction (Dwg_Object *restrict obj, Bit_Chain *restrict dat)
+ {
+   Dwg_Data *dwg = obj->parent;
+@@ -10233,7 +10261,7 @@
+         {
+           pair = dxf_read_pair (dat);
+           EXPECT_DXF (obj->name, o->hdls[i], 331);
+-          o->hdls[i].hdl = dwg_add_handleref (dwg, 5, pair->value.u, obj);
++          o->hdls[i].hdl = dwg_add_handleref (dwg, 4, pair->value.u, NULL);
+           LOG_TRACE ("%s.hdls[%d] = " FORMAT_REF " [H 331]\n", obj->name, i,
+                      ARGS_REF (o->hdls[i].hdl));
+           dxf_free_pair (pair);
+@@ -12684,6 +12712,21 @@
+               goto next_pair;
+             }
+         }
++      // The same code as a field of AcDbBlockParameter, which was set instead
++      if (pair->code == 281 && obj->fixedtype == DWG_TYPE_BLOCKVISIBILITYPARAMETER
++          && strEQc (subclass, "AcDbBlockVisibilityParameter"))
++        {
++          obj->tio.object->tio.BLOCKVISIBILITYPARAMETER->is_initialized
++              = pair->value.i ? 1 : 0;
++          goto next_pair;
++        }
++      if (pair->code == 280 && obj->fixedtype == DWG_TYPE_BLOCKALIGNMENTPARAMETER
++          && strEQc (subclass, "AcDbBlockAlignmentParameter"))
++        {
++          obj->tio.object->tio.BLOCKALIGNMENTPARAMETER->align_perpendicular
++              = pair->value.i ? 1 : 0;
++          goto next_pair;
++        }
+       // The ATTRIB attribute type (1 single, 2 multi-line, 4 constant) is 71
+       // in the AcDbXrecord subclass, not the text generation.
+       if (pair->code == 71 && obj->fixedtype == DWG_TYPE_ATTRIB && !in_embedobj
+@@ -13325,6 +13368,7 @@
+               else_do_strict_subclass (AcDbBlock2PtParameter)
+               else_do_strict_subclass (AcDbBlockAction)
+               else_do_strict_subclass (AcDbBlockActionWithBasePt)
++              else_do_strict_subclass (AcDbBlockArrayAction)
+               else_do_strict_subclass (AcDbBlockFlipAction)
+               else_do_strict_subclass (AcDbBlockMoveAction)
+               else_do_strict_subclass (AcDbBlockRotationAction)
+--- a/src/out_dxf.c
++++ b/src/out_dxf.c
+@@ -433,6 +433,10 @@
+         value = 0.0;
+ #endif
+       snprintf (_buf, 127, DXF_FORMAT_FLT, value);
++      // DBL_MAX and DBL_MIN, "no value" in a dynamic block, were rounded out
++      // of range: to infinity and to a denormal, which is read as nan
++      if (fabs (value) > 1e+307 || (value != 0.0 && fabs (value) < 1e-306))
++        snprintf (_buf, 127, "%.17G", value);
+       comma = strrchr (_buf, '.');
+       if (0 && comma) // reduce precision
+         {

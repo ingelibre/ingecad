@@ -278,3 +278,80 @@ def test_a_record_keeps_all_its_data(tmp_path):
     back = _saved_and_back(doc, tmp_path / "record.dwg")
     tags = [(t.code, t.value) for t in back.rootdict["SCHEMA"].tags]
     assert tags == data
+
+
+def _object_class(doc, name, cpp_class_name):
+    doc.classes.register(DXFClass.new(doc=doc, dxfattribs={
+        "name": name, "cpp_class_name": cpp_class_name,
+        "app_name": "ObjectDBX Classes",
+        "flags": 1153, "was_a_proxy": 0, "is_an_entity": 0}))
+
+
+@needs_libredwg
+def test_a_dynamic_block_keeps_its_parameters(tmp_path):
+    """The converter withheld the parameters while the graph, the grips and
+    the actions went on naming them: the classic CAD refused the drawing."""
+    doc = ezdxf.new("R2018")
+    doc.modelspace().add_line((0, 0), (1, 1))
+    _object_class(doc, "BLOCKVISIBILITYPARAMETER",
+                  "AcDbBlockVisibilityParameter")
+    _object_class(doc, "BLOCKGRIPLOCATIONCOMPONENT", "AcDbBlockGripExpr")
+    root = doc.rootdict.dxf.handle
+    element = [(98, 33), (99, 155), (100, "AcDbBlockElement"),
+               (300, "Visibility"), (98, 33), (99, 155), (1071, 0)]
+    _raw_object(
+        doc, "BLOCKVISIBILITYPARAMETER", root,
+        (100, "AcDbEvalExpr"), (90, 1), *element,
+        (100, "AcDbBlockParameter"), (280, 1), (281, 0),
+        (100, "AcDbBlock1PtParameter"), (1010, (0.25, 0.0, 0.0)),
+        (93, 2), (170, 0), (171, 0),
+        (100, "AcDbBlockVisibilityParameter"), (281, 1),
+        (301, "SIZE"), (302, ""), (91, 0), (93, 0), (92, 1),
+        (303, "small"), (94, 0), (95, 0))
+    extremes = [1.7976931348623157e308, 2.2250738585072014e-308]
+    for node, value in enumerate(extremes, 3):
+        _raw_object(
+            doc, "BLOCKGRIPLOCATIONCOMPONENT", root,
+            (100, "AcDbEvalExpr"), (90, node), (98, 33), (99, 155),
+            (1, ""), (70, 40), (40, value),
+            (100, "AcDbBlockGripExpr"), (91, 1), (300, "UpdatedX"))
+
+    # twice: what the first saving wrote is what the second one reads
+    back = _saved_and_back(doc, tmp_path / "once.dwg")
+    back = _saved_and_back(back, tmp_path / "twice.dwg")
+
+    def tags_of(kind):
+        return [[(t.code, t.value) for sub in o.xtags.subclasses for t in sub]
+                for o in back.objects if o.dxftype() == kind]
+
+    (parameter,) = tags_of("BLOCKVISIBILITYPARAMETER")
+    assert [v for c, v in parameter if c == 281] == [0, 1]
+    assert (301, "SIZE") in parameter and (303, "small") in parameter
+    values = [v for tags in tags_of("BLOCKGRIPLOCATIONCOMPONENT")
+              for c, v in tags if c == 40]
+    assert values == extremes
+
+
+def test_the_history_of_a_lost_solid_goes_with_it(tmp_path):
+    """A solid of 2013 or later comes without its shape and is not written:
+    its history, owned by nothing, made the whole drawing be refused."""
+    doc = ezdxf.new("R2018")
+    solids = [doc.modelspace().add_3dsolid() for _ in range(2)]
+    solids[1].sat = ["700 0 1 0"]
+    kept = []
+    for solid in solids:
+        history = _raw_object(doc, "ACSH_HISTORY_CLASS", solid.dxf.handle,
+                              (100, "AcDbShHistory"), (90, 33))
+        graph = _raw_object(doc, "ACAD_EVALUATION_GRAPH", history.dxf.handle,
+                            (100, "AcDbEvalGraph"), (96, 1))
+        step = _raw_object(doc, "ACSH_SPHERE_CLASS", graph.dxf.handle,
+                           (100, "AcDbEvalExpr"), (90, 1))
+        kept.append({o.dxf.handle for o in (history, graph, step)})
+
+    path = tmp_path / "solid.dxf"
+    write_dwg_intermediate(doc, path)
+    handles = {v for record in _records(path) for c, v in record if c == 5}
+    assert not kept[0] & handles
+    assert kept[1] <= handles
+    # and the drawing on the screen still has them
+    assert kept[0] <= {o.dxf.handle for o in doc.objects}

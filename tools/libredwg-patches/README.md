@@ -82,6 +82,15 @@ New, made necessary by what 0.15 does differently:
   cloning flag, and 331 for something else: the records came back short, and
   the classic CAD refuses a drawing whose `AcDbDs` schemas are. `out_dxf.c`
   cut their strings at 250 characters, which made two items of one.
+- **Dynamic blocks saved whole** (2026-12-28). `classes.inc` withheld from the
+  DXF the parameters, the stretch, array and polar actions and two
+  grips as "unstable", while the graph and the rest of the block went on
+  naming them; they round-trip field by field over some 500 corpus plans, so they
+  are written now. `in_dxf.c`: the `deps` and `hdls` of an action are absolute
+  soft pointers; 281 of a visibility parameter and 280 of an alignment one
+  went to the field of the same code in their base class; BLOCKARRAYACTION is
+  read. `out_dxf.c` prints 17 digits near DBL_MAX and DBL_MIN, "no value" in
+  these objects: with 16 they came back as infinity and nan.
 - **Embedded pictures were read and written a byte at a time** (2026-12-27).
   `VALUE_BINARY` called `fprintf ("%02X")` for each byte, 70% of the time of
   a 92 MB plan with 36 OLE photos: whole lines from a table now

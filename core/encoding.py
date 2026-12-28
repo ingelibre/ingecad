@@ -33,6 +33,8 @@ from contextlib import contextmanager
 from functools import partialmethod
 from pathlib import Path
 
+from ezdxf.entities import Body
+
 #: The DXF version handed to ``dxf2dwg``. Matches the DWG we write (r2000),
 #: which is why the downgrade costs nothing.
 INTERMEDIATE_DXF_VERSION = "AC1015"
@@ -536,12 +538,34 @@ def _withdraw_class_versions(doc, marked: list, registered: list) -> None:
 _LEFT_OUT_OF_R2000 = "ACDBASSOC"
 
 
+def _left_by_lost_solids(doc, space) -> set[str]:
+    """Handles of what hangs from a solid that cannot be written.
+
+    A solid of 2013 or later arrives without its shape and ezdxf skips it. Its
+    history (ACSH_HISTORY_CLASS, the graph and the steps under it) would stay
+    in the file owned by nothing, and the classic CAD refuses the drawing."""
+    lost = set()
+    for obj in space:
+        owner = obj.is_alive and doc.entitydb.get(obj.dxf.get("owner"))
+        if isinstance(owner, Body) and not owner.sat:
+            lost.add(obj.dxf.handle)
+    found = bool(lost)
+    while found:
+        below = {obj.dxf.handle for obj in space
+                 if obj.is_alive and obj.dxf.get("owner") in lost}
+        found = not below <= lost
+        lost |= below
+    return lost
+
+
 def _leave_out_constraints(doc) -> list:
-    """Take the constraint objects, and what points at them, out of what is
-    written; return the calls that put everything back."""
+    """Take the constraint objects, the history of the solids that are lost
+    and what points at either out of what is written; return the calls that
+    put everything back."""
     space = doc.objects._entity_space
     gone = {obj.dxf.handle for obj in space
             if obj.is_alive and obj.dxftype().startswith(_LEFT_OUT_OF_R2000)}
+    gone |= _left_by_lost_solids(doc, space)
     if not gone:
         return []
     dictionaries = [obj for obj in space
