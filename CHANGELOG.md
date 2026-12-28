@@ -39,6 +39,9 @@
   building plan of 11 000 objects seen through fourteen viewports takes 2 s
   instead of 7.5 where a single process does the work, as on Windows, and 1.2
   instead of 1.9 on Linux.
+- **On Windows, a double-clicked drawing is prepared while the program
+  starts**, as on Linux: a second process converts, reads and draws it as the
+  window comes up.
 - **On Windows, the DWG converters write their files in large blocks**
   instead of line by line.
 - **Objects can be selected sooner after opening or editing a large drawing**:

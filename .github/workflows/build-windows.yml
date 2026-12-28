@@ -107,7 +107,8 @@ jobs:
             tests/test_native.py \
             tests/test_hatch_and_block_speed.py \
             tests/test_xrefs.py tests/test_units.py tests/test_layers.py \
-            tests/test_editing.py tests/test_point_style.py
+            tests/test_editing.py tests/test_point_style.py \
+            tests/test_ahead.py tests/test_times.py
 
       # A test build for a real Windows PC carries its own number, in the
       # installer AND in the app's About, so nobody mistakes it for a release.
@@ -132,6 +133,24 @@ jobs:
             find dist/ingecad -name "$f" | grep -q . || { echo "missing $f"; exit 1; }
           done
           ./dist/ingecad/ingecad.exe --check
+          # run again as the helper that prepares a double-clicked drawing
+          python - <<'PY'
+          import sys
+          from pathlib import Path
+          import ezdxf
+          from core import ahead
+          doc = ezdxf.new("R2000", setup=True)
+          doc.modelspace().add_line((0, 0), (10, 10))
+          doc.saveas("smoke.dxf")
+          sys.frozen = True
+          sys.executable = str(Path("dist/ingecad/ingecad.exe").resolve())
+          helper = ahead._Spawned(Path("smoke.dxf").resolve())
+          picture = helper.wait(ahead._SCENE, 60)
+          helper.stop()
+          assert picture, "the helper drew nothing"
+          assert not Path(helper.folder).exists(), "it left its folder"
+          print("helper OK,", len(picture), "bytes")
+          PY
           echo "bundle OK"
 
       - name: Version

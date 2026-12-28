@@ -18,6 +18,9 @@ if __name__ == "__main__":
     # by another process while this one starts (core/ahead.py)
     from core import ahead, times
 
+    if sys.argv[1:2] == [ahead.PREPARE]:
+        ahead.serve(sys.argv[2:])             # we are that other process
+        os._exit(0)
     ahead.start(sys.argv[1:])
     times.start()
 

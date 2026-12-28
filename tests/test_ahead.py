@@ -3,7 +3,8 @@
 """The double-clicked drawing prepared by another process (core/ahead.py).
 
 The fork is taken before anything is imported, so each test runs a fresh
-interpreter, as the program does.
+interpreter, as the program does. Windows has no fork and spawns the helper;
+that kind is tested on Linux too.
 """
 import json
 import os
@@ -18,8 +19,11 @@ import pytest
 
 from formats import dwg_bridge
 
-pytestmark = pytest.mark.skipif(not sys.platform.startswith("linux"),
-                                reason="needs fork")
+LINUX = sys.platform.startswith("linux")
+pytestmark = pytest.mark.skipif(not LINUX and sys.platform != "win32",
+                                reason="no helper there")
+needs_linux = pytest.mark.skipif(
+    not LINUX, reason="looks in /proc, or replaces a file being read")
 
 ROOT = Path(__file__).resolve().parent.parent
 HEAD = """
@@ -28,6 +32,9 @@ from pathlib import Path
 from core import ahead
 ahead.MIN_CORES = 1
 ahead.GRACE_S = 60.0
+if os.environ.get("SPAWNED"):               # as on Windows, which has no fork
+    ahead._can_fork = lambda: False
+    ahead.sys = type("sys", (), dict(vars(sys), platform="win32"))
 path = Path(sys.argv[1])
 ahead.start(sys.argv[1:])
 assert ahead.running()
@@ -43,23 +50,25 @@ def load():
 """
 
 
-@pytest.fixture
-def run(tmp_path):
+@pytest.fixture(params=["forked", "spawned"] if LINUX else ["spawned"])
+def run(request, tmp_path):
     temp = tmp_path / "temp"
     temp.mkdir()
+    spawned = "1" if request.param == "spawned" else ""
 
     def go(body, path, **env):
         code = HEAD + LOAD + textwrap.dedent(body)
         done = subprocess.run(
             [sys.executable, "-c", code, str(path)], cwd=ROOT,
             capture_output=True, text=True, timeout=120,
-            env={**os.environ, "TMPDIR": str(temp), "PYTHONPATH": str(ROOT),
-                 "INGECAD_NO_AHEAD": "",
+            env={**os.environ, "TMPDIR": str(temp), "TEMP": str(temp),
+                 "TMP": str(temp), "PYTHONPATH": str(ROOT),
+                 "INGECAD_NO_AHEAD": "", "SPAWNED": spawned,
                  "XDG_CONFIG_HOME": str(tmp_path / "config"), **env})
         assert done.returncode == 0, done.stderr
         return json.loads(done.stdout.splitlines()[-1])
 
-    go.temp = temp
+    go.temp, go.spawned = temp, spawned
     return go
 
 
@@ -123,6 +132,7 @@ def test_a_document_that_is_not_the_same_draws_it_again(run, drawing):
         """, drawing) is True
 
 
+@needs_linux
 def test_a_file_changed_meanwhile_is_read_as_it_is_now(run, drawing, tmp_path):
     other = _drawing(tmp_path / "other.dxf", lines=9)
     if drawing.suffix == ".dwg":
@@ -141,7 +151,7 @@ def test_a_file_changed_meanwhile_is_read_as_it_is_now(run, drawing, tmp_path):
 def test_a_helper_that_dies_leaves_the_usual_way(run, drawing):
     found = run("""
         import signal
-        os.kill(pid, signal.SIGKILL)
+        os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
         document = load()
         print(json.dumps([len(document.doc.modelspace()),
                           ahead.scene(document) is None]))
@@ -163,18 +173,21 @@ def test_a_damaged_file_is_reported_by_the_program(run, tmp_path):
     assert _left(run) == []
 
 
+@needs_linux
 def test_leaving_at_once_leaves_nothing(run, drawing):
     pid = run("print(json.dumps(pid))", drawing)
     assert not Path(f"/proc/{pid}").exists()
     assert _left(run) == []
 
 
+@needs_linux
 def test_a_killed_program_takes_the_helper_along(run, drawing):
     body = HEAD + "print(pid, flush=True); time.sleep(0.3); os.kill(os.getpid(), 9)"
     done = subprocess.run(
         [sys.executable, "-c", body, str(drawing)], cwd=ROOT, text=True,
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60,
-        env={**os.environ, "TMPDIR": str(run.temp), "INGECAD_NO_AHEAD": ""})
+        env={**os.environ, "TMPDIR": str(run.temp), "INGECAD_NO_AHEAD": "",
+             "SPAWNED": run.spawned})
     pid = int(done.stdout)
     until = time.monotonic() + 10
     while time.monotonic() < until and (Path(f"/proc/{pid}").exists()
@@ -189,6 +202,7 @@ def test_when_there_is_nothing_to_prepare(monkeypatch, tmp_path):
 
     monkeypatch.setattr(ahead, "_Helper",
                         lambda path: pytest.fail("forked for nothing"))
+    monkeypatch.setattr(ahead, "_Spawned", ahead._Helper)
     monkeypatch.setattr(ahead, "MIN_CORES", 1)
     monkeypatch.setenv("INGECAD_NO_AHEAD", "")
     plan = _drawing(tmp_path / "plan.dxf")
@@ -205,4 +219,5 @@ def test_when_there_is_nothing_to_prepare(monkeypatch, tmp_path):
 
 def test_the_program_starts_it_before_its_imports():
     source = (ROOT / "main.py").read_text(encoding="utf-8")
+    assert source.index("ahead.serve(") < source.index("ahead.start(")
     assert source.index("ahead.start(") < source.index("from PySide6")

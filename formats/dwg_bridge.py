@@ -88,6 +88,7 @@ def _run(cmd: list[str], out_path: Path) -> str:
     try:
         proc = subprocess.run(
             cmd,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             # The converter echoes names from the drawing into its warnings,
