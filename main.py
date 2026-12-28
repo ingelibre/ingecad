@@ -277,6 +277,7 @@ def main() -> int:
     site.install_defaults("IngeCAD", "IngeCAD")
     _configure_surface_format()
     app = QApplication(sys.argv)
+    times.mark("application made")
     # A driver that cannot serve the format we just asked for takes the
     # whole app down with it, window included — and Qt's own "wayland;xcb"
     # list never retries, because it is spent before the first context.
@@ -285,6 +286,7 @@ def main() -> int:
     from core.gl_fallback import ensure_gl_context
     gl_fallback = ensure_gl_context(app)
     app.setProperty("gl_fallback", gl_fallback)
+    times.mark("OpenGL tried")
     if gl_fallback == "failed":
         print("IngeCAD: no OpenGL 3.3 context on this machine — the canvas "
               "will not draw.", file=sys.stderr)
@@ -304,6 +306,7 @@ def main() -> int:
         app.setWindowIcon(QIcon(str(icon_path)))
     _apply_theme(app)
     _init_language()
+    times.mark("theme and language")
 
     # A drawing double-clicked while IngeCAD runs opens as a tab of the
     # running window: this one hands it over and quits.
@@ -323,6 +326,7 @@ def main() -> int:
 
         convert_ahead(first_dwg)
 
+    times.mark("window code loading")
     from views.main_window import MainWindow
 
     times.mark("building the window")
