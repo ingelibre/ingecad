@@ -69,9 +69,9 @@ class Document:
         self.blocks_revision = 0
         #: Saved as DXF 2000 (#147): Save goes on writing that format.
         self.dxf_2000 = False
-        #: Files the user agreed to write without the solids that cannot be
-        #: saved (see solids_lost_in): asked once for each.
-        self.solids_let_go: set[Path] = set()
+        #: Files the user agreed to write without what cannot be saved (see
+        #: solids_lost_in, civil_objects_lost_in): asked once for each.
+        self.losses_accepted: set[Path] = set()
         #: The last PLOT dialog settings per layout name, for the session:
         #: the dialog reopens as it was left, the way AutoCAD's does.
         self.plot_settings: dict[str, dict] = {}
@@ -237,6 +237,29 @@ class Document:
         return sum(1 for block in self.doc.blocks for entity in block
                    if isinstance(entity, Body)
                    and not (entity.sab if binary else entity.sat))
+
+    def civil_objects_lost_in(self, path: Path) -> int:
+        """How many objects of a civil design program (survey points,
+        surfaces, alignments) a save to ``path`` would leave as a picture.
+
+        What makes them work is in data objects of that program, which do
+        not come through LibreDWG. The classes say whether the file had
+        such objects alive: one we saved counts none, and is not asked about
+        again; nor is a drawing with only the leftovers of a template."""
+        alive = any(c.dxf.name.startswith("AEC") and c.dxf.is_an_entity
+                    and (c.dxf.get("instance_count") or 0) > 0
+                    for c in self.doc.classes)
+        if not alive:
+            return 0
+        # a DXF of that program saved as DXF keeps its data objects
+        if (Path(path).suffix.lower() != ".dwg" and not self.dxf_2000
+                and any(o.dxftype() == "ACAD_PROXY_OBJECT"
+                        or o.dxftype().startswith("AEC")
+                        for o in self.doc.objects)):
+            return 0
+        return sum(1 for block in self.doc.blocks for entity in block
+                   if entity.dxftype() == "ACAD_PROXY_ENTITY"
+                   or entity.dxftype().startswith("AEC"))
 
     def prepare_save(self, path: Path, version: str = "r2000"):
         """The part of a save that READS the drawing, done now, on the

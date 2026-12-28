@@ -61,6 +61,9 @@
   of 2013 or later cannot be saved, nor can its regions and surfaces: they
   used to disappear from the file without a word. Now you can cancel and
   keep the original.
+- **It also asks before a save that would leave the objects of a civil design
+  program as mere graphics**: survey points, surfaces, alignments and the like
+  are still seen, but that program can no longer edit them.
 - **Table styles keep their settings in a DWG**: those of a plan of 2010 or
   later lost the margins, the text style and height and the borders.
 - **Dynamic blocks are saved whole in a DWG**: their parameters, such as a

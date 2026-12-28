@@ -7412,7 +7412,7 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         previous = document.dxf_2000
         if dxf_2000 is not None:
             document.dxf_2000 = dxf_2000
-        if not self._may_lose_solids(document, path):
+        if not self._may_lose_in_save(document, path):
             document.dxf_2000 = previous
             self.command_line.echo(tr("Not saved"))
             return False
@@ -7435,28 +7435,41 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         self._report_saved(document, path, *result, replaced)
         return True
 
-    def _may_lose_solids(self, document, path: Path) -> bool:
-        """Ask before writing a file without the solids of the drawing: over
-        the original there is no way back. Asked once for each file."""
-        lost = document.solids_lost_in(path)
-        if not lost or path in document.solids_let_go:
+    def _may_lose_in_save(self, document, path: Path) -> bool:
+        """Ask before writing a file without part of the drawing: over the
+        original there is no way back. Asked once for each file."""
+        if path in document.losses_accepted:
             return True
-        if not self._ask_to_lose_solids(path, lost):
+        solids = document.solids_lost_in(path)
+        civil = document.civil_objects_lost_in(path)
+        if not solids and not civil:
+            return True
+        if not self._ask_to_lose(path, solids, civil):
             return False
-        document.solids_let_go.add(path)
+        document.losses_accepted.add(path)
         return True
 
-    def _ask_to_lose_solids(self, path: Path, lost: int) -> bool:
-        text = tr("This drawing has {count} 3D solids, regions or surfaces "
-                  "that IngeCAD cannot save. {name} will be written without "
-                  "them.", count=lost, name=path.name)
+    def _ask_to_lose(self, path: Path, solids: int, civil: int) -> bool:
+        parts = []
+        if solids:
+            parts.append(tr(
+                "This drawing has {count} 3D solids, regions or surfaces "
+                "that IngeCAD cannot save. {name} will be written without "
+                "them.", count=solids, name=path.name))
+        if civil:
+            parts.append(tr(
+                "This drawing has {count} objects of a civil design program "
+                "(survey points, surfaces, alignments...). In {name} they "
+                "will still be seen, but that program will not be able to "
+                "edit them.", count=civil, name=path.name))
         if path.exists():
-            text += "\n\n" + tr(
+            parts.append(tr(
                 "To keep the original whole, cancel and use Save As with "
-                "another name.")
-        box = QMessageBox(QMessageBox.Warning, tr("Save Drawing"), text,
-                          QMessageBox.Cancel, self)
-        save = box.addButton(tr("Save Without Them"),
+                "another name."))
+        box = QMessageBox(QMessageBox.Warning, tr("Save Drawing"),
+                          "\n\n".join(parts), QMessageBox.Cancel, self)
+        save = box.addButton(tr("Save Without Them") if not civil
+                             else tr("Save Anyway"),
                              QMessageBox.DestructiveRole)
         box.setDefaultButton(QMessageBox.Cancel)
         box.exec()

@@ -599,6 +599,10 @@ def _write_copy(host, target: Path) -> list[str]:
     if lost:
         warnings = [*warnings, f"{lost} 3D solids, regions or surfaces were "
                     "left out: IngeCAD cannot save them"]
+    civil = document.civil_objects_lost_in(target)
+    if civil:
+        warnings = [*warnings, f"{civil} objects of a civil design program "
+                    "are left as graphics that program cannot edit"]
     return warnings
 
 

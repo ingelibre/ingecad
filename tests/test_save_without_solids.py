@@ -101,7 +101,7 @@ def test_accepted_once_it_is_not_asked_again_for_that_file(
     assert win.save_document() is True
     assert len(shown) == 1 and path.exists()
     asked = []
-    monkeypatch.setattr(win, "_ask_to_lose_solids",
+    monkeypatch.setattr(win, "_ask_to_lose",
                         lambda *a: asked.append(a) or False)
     assert win.save_document() is True and not asked
     assert win._write_document(tmp_path / "other.dxf") is False and asked
@@ -109,7 +109,60 @@ def test_accepted_once_it_is_not_asked_again_for_that_file(
 
 def test_a_drawing_without_solids_is_saved_as_always(
         win, tmp_path, monkeypatch):
-    monkeypatch.setattr(win, "_ask_to_lose_solids",
+    monkeypatch.setattr(win, "_ask_to_lose",
                         lambda *a: pytest.fail("asked"))
     win.document.path = tmp_path / "plain.dxf"
     assert win.save_document() is True
+
+
+def _with_civil_object(alive: int = 1) -> Document:
+    """What a DWG of a civil design program is once it has been read."""
+    from ezdxf.entities import factory
+
+    document = Document.new()
+    doc = document.doc
+    doc.classes.register(factory.new("CLASS", dxfattribs={
+        "name": "AECC_COGO_POINT", "cpp_class_name": "AeccDbCogoPoint",
+        "app_name": "AeccLand", "flags": 129, "instance_count": alive,
+        "was_a_proxy": 0, "is_an_entity": 1}))
+    doc.modelspace().add_entity(
+        factory.create_db_entry("ACAD_PROXY_ENTITY", {}, doc))
+    return document
+
+
+def test_civil_objects_are_told_while_they_are_alive():
+    document = _with_civil_object()
+    assert document.civil_objects_lost_in("a.dwg") == 1
+    assert document.civil_objects_lost_in("a.dxf") == 1
+    # one we wrote before has nothing left to lose
+    assert _with_civil_object(alive=0).civil_objects_lost_in("a.dwg") == 0
+    # nor has a drawing with only the classes of a template
+    space = document.doc.modelspace()
+    space.unlink_entity(space[0])
+    assert document.civil_objects_lost_in("a.dwg") == 0
+
+
+def test_a_dxf_with_its_data_objects_stays_whole_as_dxf():
+    from ezdxf.entities import factory
+    from ezdxf.lldxf.extendedtags import ExtendedTags
+
+    document = _with_civil_object()
+    document.doc.objects.add_object(factory.load(ExtendedTags.from_text(
+        "0\nACAD_PROXY_OBJECT\n5\nFFF0\n330\n0\n100\nAcDbProxyObject\n"
+        "90\n499\n91\n500\n"), document.doc))
+    assert document.civil_objects_lost_in("a.dxf") == 0
+    assert document.civil_objects_lost_in("a.dwg") == 1
+
+
+def test_civil_objects_are_asked_about_before_saving(
+        win, tmp_path, monkeypatch):
+    path = tmp_path / "road.dxf"
+    path.write_text("the original")
+    win.document = _with_civil_object()
+    win.tools.attach_document(win.document)
+    win.document.path = path
+    win.document.dirty = True
+    shown = _press(monkeypatch, "cancel")
+    assert win.save_document() is False
+    assert len(shown) == 1 and "road.dxf" in shown[0]
+    assert path.read_text() == "the original"

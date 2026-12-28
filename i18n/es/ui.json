@@ -455,6 +455,8 @@
   "This drawing has {count} 3D solids, regions or surfaces that IngeCAD cannot save. {name} will be written without them.": "Este dibujo tiene sólidos 3D, regiones o superficies que IngeCAD no puede guardar ({count} en total). {name} se escribirá sin ellos.",
   "To keep the original whole, cancel and use Save As with another name.": "Para conservar el original completo, cancele y use Guardar como con otro nombre.",
   "Save Without Them": "Guardar sin ellos",
+  "Save Anyway": "Guardar de todos modos",
+  "This drawing has {count} objects of a civil design program (survey points, surfaces, alignments...). In {name} they will still be seen, but that program will not be able to edit them.": "Este dibujo tiene objetos de un programa de diseño civil ({count} en total: puntos topográficos, superficies, alineamientos...). En {name} se seguirán viendo, pero ese programa no podrá editarlos.",
   "Not saved": "No se guardó",
   "Center": "Centro",
   "Center Mark": "Marca de centro",
