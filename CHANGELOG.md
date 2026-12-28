@@ -57,6 +57,9 @@
 - **Multileaders in a DWG**: one drawn in a new drawing was lost when it was
   saved as DWG. Those of a plan in a recent format lost their scale and the
   angle of their text.
+- **The data other programs keep in a drawing** (extension records) is saved
+  whole in a DWG. Some of it was dropped, and plans of recent versions were
+  then refused as damaged.
 - **Three more things a DWG lost when it was saved**: the shape file of a
   linetype drawn with shapes, such as a fence, without which another CAD
   program refused the drawing; the vertical text styles, saved as something

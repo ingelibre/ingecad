@@ -78,6 +78,10 @@ New, made necessary by what 0.15 does differently:
   STYLE swapped, and threw away a FIELD's own value and most of its
   children's (`add_FIELD_value` reads both now). `dwg.spec`: a small FIELD
   was read without children, its size compared with that of the C struct.
+- **XRECORD data** (2026-12-28). `in_dxf.c` took every 280 of a record for its
+  cloning flag, and 331 for something else: the records came back short, and
+  the classic CAD refuses a drawing whose `AcDbDs` schemas are. `out_dxf.c`
+  cut their strings at 250 characters, which made two items of one.
 - **Embedded pictures were read and written a byte at a time** (2026-12-27).
   `VALUE_BINARY` called `fprintf ("%02X")` for each byte, 70% of the time of
   a 92 MB plan with 36 OLE photos: whole lines from a table now

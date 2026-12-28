@@ -1479,3 +1479,72 @@ index 9aa0492..d0481ff 100644
    REPEAT_BLOCK
        SUB_FIELD_T (childval[rcount1],key, 6);
        TABLE_value_fields (childval[rcount1].value)
+--- a/src/in_dxf.c
++++ b/src/in_dxf.c
+@@ -12311,6 +12311,7 @@
+   // we'd really need a Dwg_Object_TABLE or Dwg_Object_Generic type
+   char ctrlname[80];
+   char subclass[80];
++  int in_xrecord = 0;
+   char text[256]; // FIXME
+   int in_xdict = 0;
+   int in_reactors = 0;
+@@ -12669,6 +12670,20 @@
+                pair->value.l == 0L)
+         goto next_pair;
+ #  endif
++      // An XRECORD starts with its cloning flag, 280. All the rest is data,
++      // whatever the code: other 280 were taken for the flag, and 331 or 360
++      // for handles of the object.
++      if (obj->fixedtype == DWG_TYPE_XRECORD && pair->code != 0
++          && pair->code != 100 && strEQc (subclass, "AcDbXrecord"))
++        {
++          const int is_first = !in_xrecord;
++          in_xrecord = 1;
++          if (!is_first || pair->code != 280)
++            {
++              pair = add_xdata (dat, obj, pair);
++              goto next_pair;
++            }
++        }
+       // The ATTRIB attribute type (1 single, 2 multi-line, 4 constant) is 71
+       // in the AcDbXrecord subclass, not the text generation.
+       if (pair->code == 71 && obj->fixedtype == DWG_TYPE_ATTRIB && !in_embedobj
+--- a/src/out_dxf.c
++++ b/src/out_dxf.c
+@@ -1531,6 +1531,10 @@
+   fputs ("\r\n", dat->fh);
+ }
+ 
++/* The strings of an XRECORD are data: another group code or a further group
++   makes another record of it. They are written in one line. */
++static bool dxf_whole_strings = false;
++
+ /* Splits str (len bytes, no embedded NUL) into <=250-byte DXF value
+    lines: group dxf for the final chunk, dxf+2 for every earlier one.
+    Never cuts a chunk boundary through a trailing \U+XXXX escape: some
+@@ -1556,7 +1560,7 @@
+     }
+   while (len > 0)
+     {
+-      size_t chunk = len > 250 ? 250 : len;
++      size_t chunk = len > 250 && !dxf_whole_strings ? 250 : len;
+       if (chunk < len) // more to come: don't split a trailing \U+XXXX
+         {
+           size_t min;
+@@ -1966,6 +1970,7 @@
+       switch (type)
+         {
+         case DWG_VT_STRING:
++          dxf_whole_strings = obj->fixedtype == DWG_TYPE_XRECORD;
+           if (rbuf->value.str.is_tu) // in the width it is stored in
+             {
+               VALUE_TU (rbuf->value.str.u.wdata, dxftype);
+@@ -1974,6 +1979,7 @@
+             {
+               VALUE_TV (rbuf->value.str.u.data, dxftype);
+             }
++          dxf_whole_strings = false;
+           break;
+         case DWG_VT_REAL:
+           VALUE_RD (rbuf->value.dbl, dxftype);

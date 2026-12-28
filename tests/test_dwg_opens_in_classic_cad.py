@@ -259,3 +259,22 @@ def test_a_field_keeps_its_value(tmp_path):
     tags = [(t.code, t.value) for t in field.xtags.subclasses[-1]]
     assert tags.count((1, "PC-03")) == 1 and (1, "ctab") in tags
     assert (91, 7) in tags and (301, "PC-03") in tags
+
+
+@needs_libredwg
+def test_a_record_keeps_all_its_data(tmp_path):
+    """Only the first 280 of an XRECORD is its own flag. The classic CAD
+    keeps the schemas of its data store in records full of them, and refuses
+    the drawing when they come back short."""
+    doc = ezdxf.new("R2018")
+    line = doc.modelspace().add_line((0, 0), (1, 1))
+    handle = line.dxf.handle
+    record = doc.rootdict.add_xrecord("SCHEMA")
+    data = [(1, "AcDbDs::Schema"), (102, "{ATTRRECORD"), (2, "AcDbDs::ID"),
+            (280, 10), (91, 8), (331, handle), (330, handle), (280, 0),
+            (102, "ATTRRECORD}"), (300, "x" * 255), (1070, 3)]
+    record.reset(data)
+
+    back = _saved_and_back(doc, tmp_path / "record.dwg")
+    tags = [(t.code, t.value) for t in back.rootdict["SCHEMA"].tags]
+    assert tags == data
