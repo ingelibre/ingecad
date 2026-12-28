@@ -54,6 +54,9 @@
   drawing, and makes and checks the DWG while you go on. "Saved" shows when the
   file is on the disk. Closing the drawing or the program, or saving again,
   waits for it; if it fails you are told, and the drawing counts as unsaved.
+- **Multileaders in a DWG**: one drawn in a new drawing was lost when it was
+  saved as DWG. Those of a plan in a recent format lost their scale and the
+  angle of their text.
 - **Drawings saved as DWG open in other CAD programs without errors**: one with
   parametric constraints was refused as damaged, and every numbered block
   (each dimension has one), associative hatch and layer with a true colour was

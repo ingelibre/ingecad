@@ -70,7 +70,8 @@ New, made necessary by what 0.15 does differently:
   at its boundary with an absolute soft pointer, not an offset; and the
   position of a dynamic block's grip is read as such, not as EED without an
   owner (`"AcDbBlockgrip"` was a typo). 160 corpus plans read back the same
-  but for those three things.
+  but for those three things. The angle of a multileader's text or block is in
+  radians in a DXF: it was converted as if in degrees.
 - **Embedded pictures were read and written a byte at a time** (2026-12-27).
   `VALUE_BINARY` called `fprintf ("%02X")` for each byte, 70% of the time of
   a 92 MB plan with 36 OLE photos: whole lines from a table now

@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import re
 from contextlib import contextmanager
+from functools import partialmethod
 from pathlib import Path
 
 #: The DXF version handed to ``dxf2dwg``. Matches the DWG we write (r2000),
@@ -446,6 +447,9 @@ def _downgrade_fields(doc) -> list:
 _R2000_CLASS_VERSION = {
     "VISUALSTYLE": ("ACAD", [(1000, "AcDbSavedByObjectVersion"), (1070, 0)]),
     "MLEADERSTYLE": ("ACAD_MLEADERVER", [(1070, 2)]),
+    # (a leader without it is worse: the classic CAD never finishes opening)
+    "MULTILEADER": ("ACAD_MLEADERVER", [(1070, 2)]),
+    "MLEADER": ("ACAD_MLEADERVER", [(1070, 2)]),
 }
 
 
@@ -454,7 +458,9 @@ def _state_class_versions(doc) -> tuple[list, list]:
     states its version, where it has none. Returns ``(objects, appids)`` to
     hand to :func:`_withdraw_class_versions`."""
     marked, registered = [], []
-    for entity in doc.objects:
+    for entity in list(doc.entitydb.values()):
+        if not entity.is_alive:
+            continue
         spec = _R2000_CLASS_VERSION.get(entity.dxftype())
         if spec is None:
             continue
@@ -467,6 +473,40 @@ def _state_class_versions(doc) -> tuple[list, list]:
         entity.set_xdata(appid, tags)
         marked.append((entity, appid))
     return marked, registered
+
+
+def _declare_leaders(doc) -> list:
+    """A multileader drawn in a drawing that never had one. The type is not
+    one of the fixed ones: a DWG names it in its CLASSES or loses the object,
+    and ezdxf does not know to declare it."""
+    from ezdxf.entities.dxfclass import DXFClass
+
+    key = ("MULTILEADER", "AcDbMLeader")
+    kinds = doc.entitydb.dxf_types_in_use()
+    if key in doc.classes.classes or not kinds & {"MULTILEADER", "MLEADER"}:
+        return []
+    cls = DXFClass.new(doc=doc)
+    cls.update_dxf_attribs({
+        "name": key[0], "cpp_class_name": key[1],
+        "app_name": "ACDB_MLEADER_CLASS", "flags": 1025,
+        "was_a_proxy": 0, "is_an_entity": 1})
+    doc.classes.register(cls)
+    return [(doc.classes.classes.pop, key, None)]
+
+
+def _write_whole_mleader(self, tagwriter, _export=None) -> None:
+    """A multileader with its last fields. ezdxf leaves them out below R2007,
+    but an R2000 DWG has them, and a scale that is not there becomes 0."""
+    _export(self, tagwriter)
+    if tagwriter.dxfversion >= "AC1021":
+        return
+    d = self.dxf
+    self.export_arrow_heads(tagwriter)
+    self.export_block_attribs(tagwriter)
+    tagwriter.write_tag2(294, d.is_text_direction_negative)
+    tagwriter.write_tag2(178, d.text_IPE_align)
+    tagwriter.write_tag2(179, d.text_attachment_point)
+    tagwriter.write_tag2(45, d.scale)
 
 
 def _withdraw_class_versions(doc, marked: list, registered: list) -> None:
@@ -559,7 +599,8 @@ def _as_r2000(doc):
     old_version = doc.dxfversion
     fields = _downgrade_fields(doc)
     marked, registered = _state_class_versions(doc)
-    changed = _give_layers_a_colour(doc) + _leave_out_constraints(doc)
+    changed = (_give_layers_a_colour(doc) + _leave_out_constraints(doc)
+               + _declare_leaders(doc))
     try:
         doc.dxfversion = INTERMEDIATE_DXF_VERSION
         yield
@@ -596,6 +637,7 @@ def write_dwg_intermediate(doc, dxf_path: Path) -> None:
     The document is restored to exactly its previous state afterwards: the
     caller's drawing must not notice that this happened.
     """
+    from ezdxf.entities.mleader import MultiLeader
     from ezdxf.lldxf.tagwriter import TagWriter
 
     # force_optional only writes optional groups whose VALUE exists; an
@@ -620,11 +662,15 @@ def write_dwg_intermediate(doc, dxf_path: Path) -> None:
         # shadowed, which is why this wraps the constructor.
         self.force_optional = True
 
+    export = MultiLeader.export_entity
     try:
         with _as_r2000(doc):
             TagWriter.__init__ = forced_init
+            MultiLeader.export_entity = partialmethod(
+                _write_whole_mleader, _export=export)
             doc.saveas(dxf_path)
     finally:
+        MultiLeader.export_entity = export
         TagWriter.__init__ = original_init
         for namespace, name in materialized:
             namespace.discard(name)

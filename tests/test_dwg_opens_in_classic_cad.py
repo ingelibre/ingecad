@@ -159,3 +159,44 @@ def test_a_dynamic_block_grip_keeps_its_place(tmp_path):
     flat = [n for v in place for n in (v if hasattr(v, "__iter__") else (v,))]
     assert flat[:2] == [1.5, -2.5]
     assert grips[0].xdata is None or not grips[0].xdata.data
+
+
+def _with_a_leader():
+    from ezdxf.math import Vec2
+
+    doc = ezdxf.new("R2018", setup=True)
+    builder = doc.modelspace().add_multileader_mtext("Standard")
+    builder.set_content("VALVE")
+    builder.add_leader_line(ezdxf.render.mleader.ConnectionSide.left,
+                            [Vec2(-20, -10)])
+    builder.build(insert=Vec2(0, 0))
+    leader = doc.modelspace().query("MULTILEADER").first
+    leader.context.mtext.rotation = 3.5                    # radians
+    leader.dxf.scale = 2.0
+    leader.dxf.text_attachment_point = 3
+    return doc, leader
+
+
+def test_a_leader_states_its_version_and_keeps_its_last_fields(tmp_path):
+    """Without the version the classic CAD never finished opening the file."""
+    doc, leader = _with_a_leader()
+    out = tmp_path / "inter.dxf"
+    write_dwg_intermediate(doc, out)
+
+    (tags,) = [r for r in _records(out) if r[0] == (0, "MULTILEADER")]
+    assert (1001, "ACAD_MLEADERVER") in tags and (1070, "2") in tags
+    assert (45, "2.0") in tags and (179, "3") in tags
+    assert not leader.has_xdata("ACAD_MLEADERVER")         # the drawing's own
+
+
+@needs_libredwg
+def test_a_leader_comes_back_from_the_dwg_as_it_was(tmp_path):
+    doc, leader = _with_a_leader()
+    drawing = Document(doc)
+    path = tmp_path / "leader.dwg"
+    drawing.save_as(path)
+
+    back = load_dwg(path).doc.modelspace().query("MULTILEADER").first
+    assert back.context.mtext.rotation == pytest.approx(3.5)
+    assert back.dxf.scale == pytest.approx(2.0)
+    assert back.dxf.text_attachment_point == 3

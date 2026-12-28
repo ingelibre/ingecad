@@ -1032,3 +1032,25 @@ index 9aa0492..d0481ff 100644
    LOG_TRACE ("import from DXF\n");
    if (error > DWG_ERR_CRITICAL)
      return error;
+--- a/src/in_dxf.c
++++ b/src/in_dxf.c
+@@ -5096,7 +5096,8 @@
+             case 42:
+               if (!ctx->has_content_txt)
+                 goto unknown_mleader;
+-              ctx->content.txt.rotation = deg2rad (pair->value.d);
++              /* in radians, unlike other angles in a DXF */
++              ctx->content.txt.rotation = pair->value.d;
+               LOG_TRACE ("%s.ctx.content.txt.rotation = %f [BD %d]\n",
+                          obj->name, ctx->content.txt.rotation, pair->code);
+               break;
+@@ -5324,7 +5325,8 @@
+             case 46:
+               if (!ctx->has_content_blk)
+                 goto unknown_mleader;
+-              ctx->content.blk.rotation = deg2rad (pair->value.d);
++              /* in radians, unlike other angles in a DXF */
++              ctx->content.blk.rotation = pair->value.d;
+               LOG_TRACE ("%s.ctx.content.blk.rotation = %f [BD %d]\n",
+                          obj->name, pair->value.d, pair->code);
+               break;
