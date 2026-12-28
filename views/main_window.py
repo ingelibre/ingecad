@@ -81,7 +81,7 @@ class _OpenWorker(QThread):
             self._run()
 
     def _run(self) -> None:
-        from core import ahead
+        from core import ahead, times
         from formats.dwg_bridge import DwgBridgeError, load_dwg
         from render.backend import build_scene
 
@@ -93,10 +93,12 @@ class _OpenWorker(QThread):
             else:
                 self.phase.emit("Reading the drawing...")
                 document = Document.load(self._path)
+            times.mark("drawing read")
             self.phase.emit("Regenerating...")
             scene = ahead.scene(document)     # drawn while we started?
             if scene is None:
                 scene = build_scene(document)
+            times.mark("drawing regenerated")
         except (DocumentError, DwgBridgeError) as exc:
             self.failed.emit(str(exc))
         except Exception as exc:  # a malformed file must never crash the app
@@ -7612,7 +7614,9 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
 
     def _on_open_done(self, document: Document, scene) -> None:
         from core import recent as recent_mod
+        from core import times
 
+        times.mark("drawing handed to the window")
         self._set_busy("")
         self._loading_end()
         if getattr(self, "_open_cancelled", False):
@@ -7678,6 +7682,16 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
             self._refresh_props_toolbar()
         self.setWindowTitle(f"IngeCAD — {document.name}")
         self._refresh_file_tabs()
+        from core import times
+
+        times.mark("window filled")
+        # behind the paint this asked for
+        QTimer.singleShot(0, self._mark_painted)
+
+    def _mark_painted(self) -> None:
+        from core import times
+
+        times.mark("drawing painted")
 
     def _on_open_failed(self, error: str) -> None:
         self._set_busy("")

@@ -16,9 +16,10 @@ from pathlib import Path
 if __name__ == "__main__":
     # before the imports below: a drawing given to the program is prepared
     # by another process while this one starts (core/ahead.py)
-    from core import ahead
+    from core import ahead, times
 
     ahead.start(sys.argv[1:])
+    times.start()
 
 from PySide6.QtCore import QSettings
 from PySide6.QtCore import QCoreApplication
@@ -256,6 +257,9 @@ def main() -> int:
         from core.ai.mcp_server import main as mcp_main
 
         return mcp_main()
+    from core import times
+
+    times.mark("modules loaded")
     sys.setswitchinterval(0.001)
     # Starting up makes tens of thousands of objects and hardly any garbage:
     # looking for it on the way cost a tenth of the time.
@@ -321,6 +325,7 @@ def main() -> int:
 
     from views.main_window import MainWindow
 
+    times.mark("building the window")
     window = MainWindow()
     window.restore_window_geometry()    # as it was last closed (#72)
     # Show before opening, not after. A double-clicked drawing can take
@@ -330,6 +335,8 @@ def main() -> int:
     # when the message arrives, so opening first painted the "Opening..."
     # text underneath the coordinates, both illegible.
     window.show()
+    times.mark("window shown")
+    times.watch(app)
     from core import gc_guard
 
     if not gc_guard.pauses():                 # else the last worker does it

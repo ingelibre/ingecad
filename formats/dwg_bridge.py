@@ -378,6 +378,9 @@ def load_dwg(dwg_path: Path, progress=None, dxf_path: Optional[Path] = None):
     ours = dxf_path is None
     if ours:
         dxf_path = dwg_to_dxf(dwg_path)
+    from core import times
+
+    times.mark("DWG converted")
     if progress is not None:
         progress("Reading the drawing...")     # the DWG is now a DXF
     try:
