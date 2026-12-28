@@ -3,7 +3,7 @@
 //! The text of a DXF -> ezdxf's compiled tags, grouped by structure tag:
 //! what `group_tags(tag_compiler(ascii_tags_loader(stream)))` yields.
 use crate::py::*;
-use std::os::raw::{c_char, c_long};
+use std::os::raw::{c_char, c_int, c_long, c_void};
 
 /// Why the loop stopped before the end.
 enum Stop {
@@ -37,6 +37,18 @@ fn kind(code: usize) -> Kind {
 
 const CODES: usize = 1072;
 
+extern "C" {
+    fn memchr(s: *const c_void, c: c_int, n: usize) -> *mut c_void;
+}
+
+/// The C library's search: many bytes at a time.
+fn find(s: &[u8], byte: u8) -> Option<usize> {
+    let from = s.as_ptr();
+    // SAFETY: it reads at most `len` bytes, and what it finds is among them
+    let at = unsafe { memchr(from.cast(), byte.into(), s.len()) } as *const u8;
+    (!at.is_null()).then(|| at as usize - from as usize)
+}
+
 struct Lines<'a> { data: &'a [u8], at: usize }
 
 impl<'a> Lines<'a> {
@@ -44,7 +56,7 @@ impl<'a> Lines<'a> {
     fn next(&mut self) -> Res<Option<&'a [u8]>> {
         let rest = &self.data[self.at..];
         if rest.is_empty() { return Ok(None); }
-        let (mut line, used) = match rest.iter().position(|&b| b == b'\n') {
+        let (mut line, used) = match find(rest, b'\n') {
             Some(n) => (&rest[..n], n + 1),
             None => (rest, rest.len()),
         };
@@ -100,12 +112,32 @@ fn float(s: &[u8]) -> Res<f64> {
     std::str::from_utf8(s).ok().and_then(|t| t.parse().ok()).ok_or(Unsure)
 }
 
-fn hex(s: &[u8]) -> Res<Vec<u8>> {
-    fn digit(b: u8) -> Res<u8> {
-        (b as char).to_digit(16).map(|d| d as u8).ok_or(Unsure)
+/// The value of each hex digit; 0xFF for any other byte.
+const DIGITS: [u8; 256] = {
+    let mut t = [0xFFu8; 256];
+    let mut i = 0;
+    while i < 16 {
+        t[b"0123456789ABCDEF"[i] as usize] = i as u8;
+        t[b"0123456789abcdef"[i] as usize] = i as u8;
+        i += 1;
     }
+    t
+};
+
+fn all_hex(s: &[u8]) -> bool {
+    s.iter().fold(0, |seen, &b| seen | DIGITS[b as usize]) <= 0xF
+}
+
+/// An embedded picture is megabytes of these: one check for the whole line.
+fn hex(s: &[u8]) -> Res<Vec<u8>> {
     if s.len() % 2 != 0 { return Err(Unsure); }
-    s.chunks_exact(2).map(|c| Ok(digit(c[0])? << 4 | digit(c[1])?)).collect()
+    let mut wrong = 0u8;
+    let bytes = s.chunks_exact(2).map(|c| {
+        let (high, low) = (DIGITS[c[0] as usize], DIGITS[c[1] as usize]);
+        wrong |= high | low;
+        high << 4 | (low & 0xF)
+    }).collect();
+    if wrong > 0xF { Err(Unsure) } else { Ok(bytes) }
 }
 
 const CACHE: usize = 8192;
@@ -423,7 +455,7 @@ fn load<'a>(text: &'a [u8], reader: &mut Reader<'a>) -> Res<()> {
             Kind::Int => Value::Int(int(value)?),
             Kind::Float => Value::Float(float(value)?),
             Kind::Binary => {
-                if value.len() % 2 != 0 || !value.iter().all(u8::is_ascii_hexdigit) {
+                if value.len() % 2 != 0 || !all_hex(value) {
                     return Err(Unsure);
                 }
                 Value::Binary(value)

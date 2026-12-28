@@ -94,6 +94,18 @@ def test_anything_odd_is_left_to_python(data):
 
 
 @compiled
+def test_every_byte_of_a_picture_and_no_wrong_digit():
+    every = bytes(range(256))
+    good = b"0\nA\n310\n%b\n310\n%b\n" % (every.hex().encode(),
+                                          every.hex().upper().encode())
+    (tags,) = native.dxf_tag_groups(good, "cp1252")
+    assert [t.value for t in tags[1:]] == [every, every]
+    for wrong in set(every) - set(b"0123456789abcdefABCDEF\n\r"):
+        line = b"00" * 60 + bytes([wrong]) + b"0"
+        assert native.dxf_tag_groups(b"0\nA\n310\n" + line + b"\n", "latin-1") is None, wrong
+
+
+@compiled
 def test_text_seen_often_is_kept_once():
     data = rows((0, "LINE"), (8, "WALLS"), (0, "LINE"), (8, "WALLS"))
     first, second = native.dxf_tag_groups(data, "cp1252")

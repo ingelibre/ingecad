@@ -64,6 +64,15 @@ New, made necessary by what 0.15 does differently:
   DXF converts in 0.9 s instead of 2.1. Of 160 corpus plans every one comes
   out byte for byte the same, but one the old converter itself writes
   differently each time.
+- **Embedded pictures were read and written a byte at a time** (2026-12-27).
+  `VALUE_BINARY` called `fprintf ("%02X")` for each byte, 70% of the time of
+  a 92 MB plan with 36 OLE photos: whole lines from a table now
+  (`dxf_write_hex_line`). `bit_read_fixed` off a byte boundary and the
+  literal runs of the r2004 decompressor (`copy_bytes`) went through
+  `bit_read_RC` too. That plan converts in 1.05 s instead of 4.7, and the
+  1656 corpus drawings that open come out byte for byte the same.
+  Compare builds made with the same recipe: with other CFLAGS a dozen damaged
+  drawings differ in values their file does not hold.
 
 ODA as the judge, 119 corpus drawings through IngeCAD's whole save path
 (load, intermediate DXF, `dxf2dwg`), 0.14.8597 stack against this one: 105

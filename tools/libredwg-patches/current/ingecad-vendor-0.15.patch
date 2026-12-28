@@ -843,3 +843,102 @@ tools/libredwg-patches/README.md, "Current state":
    if (DWG_LOGLEVEL >= DWG_LOGLEVEL_HANDLE)
      {
        LOG_HANDLE ("\nSorted handles:\n");
+diff --git a/src/bits.c b/src/bits.c
+index c3ad9ba..0d38f28 100644
+--- a/src/bits.c
++++ b/src/bits.c
+@@ -1612,8 +1612,12 @@ bit_read_fixed (Bit_Chain *restrict dat, BITCODE_RC *restrict dest,
+     }
+   else
+     {
++      // with bits left over the check above leaves one more byte to read
++      const unsigned char *restrict src = &dat->chain[dat->byte];
++      const unsigned bit = dat->bit;
+       for (size_t i = 0; i < length; i++)
+-        dest[i] = bit_read_RC (dat);
++        dest[i] = (BITCODE_RC)((src[i] << bit) | (src[i + 1] >> (8 - bit)));
++      dat->byte += length;
+     }
+   return 0;
+ }
+diff --git a/src/decode.c b/src/decode.c
+index d904ff1..d393c52 100644
+--- a/src/decode.c
++++ b/src/decode.c
+@@ -1196,11 +1196,20 @@ copy_bytes (unsigned int lit_length, Bit_Chain *restrict src,
+ {
+   LOG_INSANE (">c %u %" PRIuSIZE "->%" PRIuSIZE "\n", lit_length, src->byte,
+               dst->byte);
+-  for (unsigned int i = 0; i < lit_length; ++i)
++  if (!src->bit && !dst->bit && src->byte <= src->size
++      && lit_length <= src->size - src->byte && dst->byte <= dst->size
++      && lit_length <= dst->size - dst->byte)
+     {
+-      unsigned char b = bit_read_RC (src);
+-      bit_write_RC (dst, b);
++      memcpy (&dst->chain[dst->byte], &src->chain[src->byte], lit_length);
++      src->byte += lit_length;
++      dst->byte += lit_length;
+     }
++  else // reports the overflow
++    for (unsigned int i = 0; i < lit_length; ++i)
++      {
++        unsigned char b = bit_read_RC (src);
++        bit_write_RC (dst, b);
++      }
+   return bit_read_RC (src);
+ }
+ 
+diff --git a/src/out_dxf.c b/src/out_dxf.c
+index 9aa0492..d0481ff 100644
+--- a/src/out_dxf.c
++++ b/src/out_dxf.c
+@@ -145,6 +145,25 @@ static void dxf_CMC (Bit_Chain *restrict dat, Dwg_Color *restrict color,
+   {                                                                           \
+     dxf_fixup_string (dat, (char *)str, 0, dxf);                              \
+   }
++/* One binary chunk as a line of hex. An embedded OLE picture is megabytes of
++   them, and an fprintf per byte was 70% of the time of such a drawing. */
++static void
++dxf_write_hex_line (FILE *restrict fh, const unsigned char *restrict value,
++                    const size_t len)
++{
++  static const char hex[] = "0123456789ABCDEF";
++  char line[127 * 2 + 2];
++  size_t n = 0;
++  assert (len <= 127);
++  for (size_t i = 0; i < len; i++)
++    {
++      line[n++] = hex[value[i] >> 4];
++      line[n++] = hex[value[i] & 0xF];
++    }
++  line[n++] = '\r';
++  line[n++] = '\n';
++  fwrite (line, 1, n, fh);
++}
+ /* NULL payload -> empty chunk, not `size` zeros (GHSA-fxmw-mp89-7g88) */
+ #define VALUE_BINARY(value, size, dxf)                                        \
+   {                                                                           \
+@@ -157,17 +176,13 @@ static void dxf_CMC (Bit_Chain *restrict dat, Dwg_Color *restrict color,
+           }                                                                   \
+         else                                                                  \
+           {                                                                   \
+-            for (size_t j = 0; j < (size_t)(size); j++)                       \
++            for (size_t j = 0; j < (size_t)(size); j += 127)                  \
+               {                                                               \
+-                if ((j % 127) == 0)                                           \
+-                  {                                                           \
+-                    if (j)                                                    \
+-                      fprintf (dat->fh, "\r\n");                              \
+-                    GROUP (dxf);                                              \
+-                  }                                                           \
+-                fprintf (dat->fh, "%02X", ((unsigned char *)value)[j]);       \
++                const size_t left = (size_t)(size)-j;                         \
++                GROUP (dxf);                                                  \
++                dxf_write_hex_line (dat->fh, (const unsigned char *)value + j, \
++                                    left < 127 ? left : 127);                 \
+               }                                                               \
+-            fprintf (dat->fh, "\r\n");                                        \
+           }                                                                   \
+       }                                                                       \
+   }
