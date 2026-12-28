@@ -152,3 +152,15 @@ coll = COLLECT(
     upx=False,
     name="ingecad",
 )
+
+# The plugins travel as source (see datas). Where the program is installed
+# nothing can be written (Program Files, an AppImage), so Python compiled them
+# again at every start.
+import compileall
+import py_compile
+
+for folder in Path(DISTPATH).glob("ingecad/**/plugins"):
+    if (folder / "topografia").is_dir():
+        compileall.compile_dir(
+            str(folder), quiet=1, stripdir=str(folder.parent),
+            invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH)

@@ -248,6 +248,18 @@ def _self_check() -> int:
     return 0
 
 
+def _try_gl(app) -> None:
+    from core import times
+    from core.gl_fallback import ensure_gl_context
+
+    gl_fallback = ensure_gl_context(app)
+    app.setProperty("gl_fallback", gl_fallback)
+    times.mark("OpenGL tried")
+    if gl_fallback == "failed":
+        print("IngeCAD: no OpenGL 3.3 context on this machine — the canvas "
+              "will not draw.", file=sys.stderr)
+
+
 def main() -> int:
     # Background regens are pure-Python tessellation: with CPython's default
     # 5 ms GIL switch interval the UI thread starves in 5 ms chunks and the
@@ -263,6 +275,7 @@ def main() -> int:
     from core import times
 
     times.mark("modules loaded")
+    times.profile()
     sys.setswitchinterval(0.001)
     # Starting up makes tens of thousands of objects and hardly any garbage:
     # looking for it on the way cost a tenth of the time.
@@ -279,6 +292,11 @@ def main() -> int:
     from core import site
     site.install_defaults("IngeCAD", "IngeCAD")
     _configure_surface_format()
+    from core import gl_early
+
+    # Windows loads the graphics driver while we load the window's code,
+    # which is why the context is tried after that there
+    late_gl = gl_early.load() is not None
     app = QApplication(sys.argv)
     times.mark("application made")
     # A driver that cannot serve the format we just asked for takes the
@@ -286,13 +304,8 @@ def main() -> int:
     # list never retries, because it is spent before the first context.
     # Ask for less, or come back under XCB; the call does not return when
     # it restarts us. See core/gl_fallback.py.
-    from core.gl_fallback import ensure_gl_context
-    gl_fallback = ensure_gl_context(app)
-    app.setProperty("gl_fallback", gl_fallback)
-    times.mark("OpenGL tried")
-    if gl_fallback == "failed":
-        print("IngeCAD: no OpenGL 3.3 context on this machine — the canvas "
-              "will not draw.", file=sys.stderr)
+    if not late_gl:
+        _try_gl(app)
     # Wayland matches the running window to its .desktop entry by this name
     # -- and so does the dock icon. Inside the Flatpak the entry is the app
     # id: a window claiming "ingecad" there matched nothing, so the shell
@@ -332,6 +345,8 @@ def main() -> int:
     times.mark("window code loading")
     from views.main_window import MainWindow
 
+    if late_gl:
+        _try_gl(app)
     times.mark("building the window")
     window = MainWindow()
     window.restore_window_geometry()    # as it was last closed (#72)
@@ -343,6 +358,7 @@ def main() -> int:
     # text underneath the coordinates, both illegible.
     window.show()
     times.mark("window shown")
+    times.profile_done()
     times.watch(app)
     from core import gc_guard
 

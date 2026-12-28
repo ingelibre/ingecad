@@ -17,8 +17,6 @@ from __future__ import annotations
 import math
 import os
 import re
-import urllib.error
-import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
@@ -210,6 +208,9 @@ def fetch_url(url: str, timeout: float = 20.0, max_bytes: int = MAX_TILE_BYTES) 
     scheme = url.split(":", 1)[0].lower() if ":" in url else ""
     if scheme not in ("http", "https"):
         raise TileError(f"{url}: only http and https tile URLs are fetched")
+    import urllib.error                       # here: with http and ssl behind
+    import urllib.request                     # it, a cost to every start
+
     request = urllib.request.Request(url, headers={"User-Agent": _user_agent()})
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:

@@ -111,7 +111,9 @@ def _serve(monkeypatch, response):
     def urlopen(request, timeout=None):
         opened.append(request.full_url)
         return response
-    monkeypatch.setattr(tiles.urllib.request, "urlopen", urlopen)
+    import urllib.request
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
     return opened
 
 

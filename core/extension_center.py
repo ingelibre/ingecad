@@ -35,9 +35,7 @@ import re
 import shutil
 import stat
 import tempfile
-import urllib.error
 import urllib.parse
-import urllib.request
 import uuid
 import zipfile
 from dataclasses import dataclass
@@ -174,6 +172,9 @@ def _get(url: str, limit: int) -> bytes:
     local = url.startswith("file://") and catalog_base().startswith("file://")
     if not (url.startswith("https://") or local):
         raise ExtensionError(tr("Refusing a non-HTTPS address: {url}", url=url))
+    import urllib.error                       # here: with http and ssl behind
+    import urllib.request                     # it, a cost to every start
+
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     kwargs = {}
     if not local:

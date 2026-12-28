@@ -66,6 +66,8 @@ _INK_RANGE = (0.82, 1.05)
 
 #: (scale, dx, dy) the drawing in progress is painted with.
 _fit = (1.0, 0.0, 0.0)
+#: Filled from views/icon_fits.py: measuring them all again took a tenth of a
+#: second of every start. An icon that is not there is measured when needed.
 _fits: dict[tuple[str, float], tuple[float, float, float]] = {}
 
 
@@ -1444,8 +1446,17 @@ def _ink_box(pm: QPixmap, density: float):
 def _fit_for(name: str, painter) -> tuple[float, float, float]:
     """The scale and shift that give a drawing its optical size, centred."""
     key = (name, _stroke())              # the lines' width counts in it
+    if not _fits:
+        from views.icon_fits import FITS     # measured beforehand
+
+        _fits.update(FITS)
     if key in _fits:
         return _fits[key]
+    _fits[key] = fit = _measure_fit(painter)
+    return fit
+
+
+def _measure_fit(painter) -> tuple[float, float, float]:
     fit = (1.0, 0.0, 0.0)
     box, full = _ink_box(_render(painter, 4), 4)
     if box is not None:
@@ -1463,7 +1474,6 @@ def _fit_for(name: str, painter) -> tuple[float, float, float]:
             box, _full = _ink_box(_render(painter, 4, fit), 4)
             if box is None or abs(max(box.width(), box.height()) - want) < 0.3:
                 break
-    _fits[key] = fit
     return fit
 
 

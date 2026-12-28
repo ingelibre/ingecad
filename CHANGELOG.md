@@ -42,6 +42,9 @@
 - **On Windows, a double-clicked drawing is prepared while the program
   starts**, as on Linux: a second process converts, reads and draws it as the
   window comes up.
+- **The window comes up sooner**: the icons are no longer measured at every
+  start, network code is loaded only when something is fetched, the plugins
+  come compiled, and on Windows the graphics driver loads alongside.
 - **On Windows, the DWG converters write their files in large blocks**
   instead of line by line.
 - **Objects can be selected sooner after opening or editing a large drawing**:

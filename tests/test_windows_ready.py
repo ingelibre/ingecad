@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -84,3 +85,14 @@ def test_nothing_else_builds_the_config_folder_by_hand():
                 if '".config"' in code or "XDG_CONFIG_HOME" in code or '".cache"' in code:
                     offenders.append(f"{rel}:{n}")
     assert not offenders, offenders
+
+
+def test_the_graphics_driver_can_be_loaded_early():
+    """Windows only; elsewhere there is nothing to load and no thread."""
+    from core import gl_early
+
+    if sys.platform == "win32":
+        assert gl_early._ask() >= 0
+        gl_early.load().join(30)
+    else:
+        assert gl_early.load() is None
