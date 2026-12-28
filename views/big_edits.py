@@ -44,6 +44,12 @@ def similarity(matrix):
     return a, b, tx, ty
 
 
+def makes_new(command) -> bool:
+    """Is what the command leaves new objects? A copy takes no place in the
+    draw order from its original."""
+    return hasattr(command, "copies")
+
+
 def _is_shift(sim) -> bool:
     return abs(sim[0] - 1.0) <= 1e-12 and abs(sim[1]) <= 1e-12
 
@@ -185,7 +191,8 @@ class BigEdits:
             "command": command, "ents": plan["sources"], "scene": plan["scene"],
             "hidden": hidden, "shown": shown, "redrawn": redrawn,
             "shift": plan["shift"], "erase": plan.get("erase", False), **place}
-        tools.window.viewport.add_stamp(key, plan["scene"], **place)
+        tools.window.viewport.add_stamp(
+            key, plan["scene"], new=makes_new(command), **place)
         tools._merge_timer.start()
 
     def _show_moved(self, command, plan) -> None:

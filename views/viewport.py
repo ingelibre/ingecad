@@ -237,6 +237,19 @@ def dyn_tooltip_origin(cx: float, cy: float, width: float, height: float,
     return x, y
 
 
+#: What a scene is drawn in, in this order, and as what.
+_KINDS = (("triangles", GL_TRIANGLES), ("lines", GL_LINES),
+          ("points", GL_POINTS), ("thick", GL_TRIANGLES))
+
+
+def _groups_of(scene) -> set:
+    """The DRAWORDER groups a scene's vectors are in."""
+    if scene is None:
+        return set()
+    return set().union(*(getattr(scene, name).group_set()
+                         for name in ("triangles", "lines", "points", "thick")))
+
+
 class Viewport(QOpenGLWidget):
     """Model-space canvas. Owns the view transform; documents plug in at F1."""
 
@@ -357,17 +370,20 @@ class Viewport(QOpenGLWidget):
 
     # -- stamps (committed ghost geometry, zero re-tessellation) --------------
     def add_stamp(self, key, scene: Scene, dx: float, dy: float,
-                  angle: float = 0.0, factor: float = 1.0) -> None:
+                  angle: float = 0.0, factor: float = 1.0,
+                  new: bool = False) -> None:
         """Draw ``scene`` turned (degrees) and scaled about its own origin,
-        then shifted."""
+        then shifted. ``new``: it shows new objects, which the DRAWORDER of
+        those the picture was taken from says nothing about."""
         place = (dx, dy, angle, factor)
         for group in self._stamps:
-            if group["scene"] is scene:
+            if group["scene"] is scene and group["new"] == new:
                 group["offsets"][key] = place
                 self.update()
                 return
         self._stamps.append(
-            {"scene": scene, "bufs": None, "offsets": {key: place}})
+            {"scene": scene, "bufs": None, "new": new,
+             "offsets": {key: place}})
         self.update()
 
     def remove_stamp(self, key) -> bool:
@@ -1105,97 +1121,50 @@ class Viewport(QOpenGLWidget):
             # One pass per primitive kind used to draw every fill under
             # every line, so a line sent to the back still crossed a hatch
             # (GeoCad Yaguarete had to patch it). No DRAWORDER: one group.
-            for group in self._scene_groups():
+            joined = self.space_placement is None and self._live_vp is None
+            groups = set(self._scene_groups())
+            if joined:
+                groups |= self._fresh_groups()
+            for group in sorted(groups):
                 self._draw_images(gl, scene_mvp, group=group)
-                self._program.bind()
-                self._program.setUniformValue(self._loc_mvp, scene_mvp)
-                # Fills first, then lines and points on top of them.
-                for name, mode in (("triangles", GL_TRIANGLES),
-                                   ("lines", GL_LINES),
-                                   ("points", GL_POINTS)):
-                    buf = self._scene_bufs.get(name)
-                    if buf is None:
-                        continue
-                    vao, _vbo, _count = buf
-                    batch: Batch = getattr(self._scene, name)
-                    vao.bind()
-                    for first, count in batch.visible_runs(
-                            view_rect, self.view.scale, MIN_TEXT_PX, group):
-                        gl.glDrawArrays(mode, first, count)
-                    vao.release()
-                self._program.release()
-                self._draw_thick(gl, scene_mvp, view_rect,
-                                 self._scene_bufs.get("thick"),
-                                 self._scene.thick, group=group)
+                # Fills first, then lines, points and thick lines on top of
+                # them; what was just edited, kind by kind too: as the next
+                # regen will draw it.
+                for name, mode in _KINDS:
+                    if name == "thick":
+                        self._draw_thick(gl, scene_mvp, view_rect,
+                                         self._scene_bufs.get("thick"),
+                                         self._scene.thick, group=group)
+                    elif name in self._scene_bufs:
+                        self._program.bind()
+                        self._program.setUniformValue(self._loc_mvp, scene_mvp)
+                        vao, _vbo, _count = self._scene_bufs[name]
+                        batch: Batch = getattr(self._scene, name)
+                        vao.bind()
+                        for first, count in batch.visible_runs(
+                                view_rect, self.view.scale, MIN_TEXT_PX, group):
+                            gl.glDrawArrays(mode, first, count)
+                        vao.release()
+                        self._program.release()
+                    if joined:
+                        self._draw_stamps(gl, group, name)
+                        self._draw_overlay_scene(gl, group, name)
         else:
+            joined = False
             self._program.release()
 
         if self._live_vp is not None:
             self._draw_live_viewport(gl)
 
-        if self._stamps:
+        if not joined:
             # Everything below draws the CURRENT space: inside a viewport
             # that is the model, so it goes through the projection and is
             # clipped to the viewport's frame like the content it joins.
             scissored = self.space_scissor(gl)
-            self._program.bind()
-            for group in self._stamps:
-                if group["bufs"] is None:
-                    group["bufs"] = {}
-                    for name in ("triangles", "lines", "points"):
-                        batch: Batch = getattr(group["scene"], name)
-                        if batch.vertex_count:
-                            group["bufs"][name] = self._make_vao(batch.data)
-                    if group["scene"].thick.vertex_count:
-                        group["bufs"]["thick"] = self._make_thick_vao(
-                            group["scene"].thick.data)
-                ox, oy = group["scene"].origin
-                for dx, dy, angle, factor in group["offsets"].values():
-                    if angle == 0.0 and factor == 1.0:
-                        stamp_mvp = self._mvp(ox + dx, oy + dy, space=True)
-                    else:
-                        stamp_mvp = self._mvp_about(
-                            ox, oy, (ox, oy), angle, factor, dx, dy, space=True)
-                    self._program.bind()
-                    self._program.setUniformValue(self._loc_mvp, stamp_mvp)
-                    for name, mode in (("triangles", GL_TRIANGLES),
-                                       ("lines", GL_LINES),
-                                       ("points", GL_POINTS)):
-                        buf = group["bufs"].get(name)
-                        if buf is None:
-                            continue
-                        vao, _vbo, count = buf
-                        vao.bind()
-                        gl.glDrawArrays(mode, 0, count)
-                        vao.release()
-                    self._program.release()
-                    self._draw_thick(gl, stamp_mvp, None,
-                                     group["bufs"].get("thick"),
-                                     group["scene"].thick,
-                                     px_per_unit=self.view.scale * factor)
-            self._program.release()
-            if scissored:
-                gl.glDisable(GL_SCISSOR_TEST)
-
-        if self._overlay_scene is not None and self._overlay_bufs:
-            scissored = self.space_scissor(gl)
-            overlay_mvp = self._mvp(*self._overlay_scene.origin, space=True)
-            self._program.bind()
-            self._program.setUniformValue(self._loc_mvp, overlay_mvp)
-            for name, mode in (("triangles", GL_TRIANGLES),
-                               ("lines", GL_LINES),
-                               ("points", GL_POINTS)):
-                buf = self._overlay_bufs.get(name)
-                if buf is None:
-                    continue
-                vao, _vbo, count = buf
-                vao.bind()
-                gl.glDrawArrays(mode, 0, count)
-                vao.release()
-            self._program.release()
-            self._draw_thick(gl, overlay_mvp, None,
-                             self._overlay_bufs.get("thick"),
-                             self._overlay_scene.thick)
+            for group in sorted(self._fresh_groups()):
+                for name, _mode in _KINDS:
+                    self._draw_stamps(gl, group, name)
+                    self._draw_overlay_scene(gl, group, name)
             if scissored:
                 gl.glDisable(GL_SCISSOR_TEST)
 
@@ -1204,22 +1173,8 @@ class Viewport(QOpenGLWidget):
         if self._preview_scene is not None and self._preview_bufs:
             scissored = self.space_scissor(gl)
             preview_mvp = self._mvp(*self._preview_scene.origin, space=True)
-            self._program.bind()
-            self._program.setUniformValue(self._loc_mvp, preview_mvp)
-            for name, mode in (("triangles", GL_TRIANGLES),
-                               ("lines", GL_LINES),
-                               ("points", GL_POINTS)):
-                buf = self._preview_bufs.get(name)
-                if buf is None:
-                    continue
-                vao, _vbo, count = buf
-                vao.bind()
-                gl.glDrawArrays(mode, 0, count)
-                vao.release()
-            self._program.release()
-            self._draw_thick(gl, preview_mvp, None,
-                             self._preview_bufs.get("thick"),
-                             self._preview_scene.thick)
+            for group in sorted(_groups_of(self._preview_scene)):
+                self._draw_whole(gl, self._preview_scene, self._preview_bufs, preview_mvp, group)
             if scissored:
                 gl.glDisable(GL_SCISSOR_TEST)
 
@@ -1236,26 +1191,77 @@ class Viewport(QOpenGLWidget):
                                             self._ghost_angle,
                                             self._ghost_factor, dx, dy,
                                             space=True)
-            self._program.bind()
-            self._program.setUniformValue(self._loc_mvp, ghost_mvp)
-            for name, mode in (("triangles", GL_TRIANGLES),
-                               ("lines", GL_LINES),
-                               ("points", GL_POINTS)):
-                buf = self._ghost_bufs.get(name)
-                if buf is None:
-                    continue
-                vao, _vbo, count = buf
-                vao.bind()
-                gl.glDrawArrays(mode, 0, count)
-                vao.release()
-            self._program.release()
-            self._draw_thick(gl, ghost_mvp, None,
-                             self._ghost_bufs.get("thick"),
-                             self._ghost_scene.thick)
+            for group in sorted(_groups_of(self._ghost_scene)):
+                self._draw_whole(gl, self._ghost_scene, self._ghost_bufs, ghost_mvp, group)
             if scissored:
                 gl.glDisable(GL_SCISSOR_TEST)
 
         self._paint_overlay()
+
+    def _fresh_groups(self) -> set:
+        """The DRAWORDER groups of what was drawn or edited since the scene
+        was built: the overlay's and the stamps'."""
+        groups = _groups_of(self._overlay_scene)
+        for stamp in self._stamps:
+            groups |= {0} if stamp["new"] else _groups_of(stamp["scene"])
+        return groups
+
+    def _draw_whole(self, gl, scene, bufs, mvp, group: Optional[int],
+                    px_per_unit: Optional[float] = None,
+                    only: Optional[str] = None) -> None:
+        """One DRAWORDER group (None: all) of a small scene, as the drawing's own is
+        drawn: fills, then lines and points, then thick lines -- or ``only``
+        one of these."""
+        if only == "thick":
+            self._draw_thick(gl, mvp, None, bufs.get("thick"), scene.thick,
+                             px_per_unit=px_per_unit, group=group)
+            return
+        if only is not None and only not in bufs:
+            return
+        self._program.bind()
+        self._program.setUniformValue(self._loc_mvp, mvp)
+        for name, mode in _KINDS[:-1]:
+            if name not in bufs or only not in (None, name):
+                continue
+            vao, _vbo, _count = bufs[name]
+            vao.bind()
+            for first, count in getattr(scene, name).group_runs(group):
+                gl.glDrawArrays(mode, first, count)
+            vao.release()
+        self._program.release()
+        if only is None:
+            self._draw_thick(gl, mvp, None, bufs.get("thick"), scene.thick,
+                             px_per_unit=px_per_unit, group=group)
+
+    def _draw_stamps(self, gl, group: int, kind: str) -> None:
+        for stamp in self._stamps:
+            scene = stamp["scene"]
+            if stamp["bufs"] is None:
+                stamp["bufs"] = {}
+                for name in ("triangles", "lines", "points"):
+                    batch: Batch = getattr(scene, name)
+                    if batch.vertex_count:
+                        stamp["bufs"][name] = self._make_vao(batch.data)
+                if scene.thick.vertex_count:
+                    stamp["bufs"]["thick"] = self._make_thick_vao(scene.thick.data)
+            if group not in ({0} if stamp["new"] else _groups_of(scene)):
+                continue
+            ox, oy = scene.origin
+            for dx, dy, angle, factor in stamp["offsets"].values():
+                if angle == 0.0 and factor == 1.0:
+                    mvp = self._mvp(ox + dx, oy + dy, space=True)
+                else:
+                    mvp = self._mvp_about(
+                        ox, oy, (ox, oy), angle, factor, dx, dy, space=True)
+                self._draw_whole(gl, scene, stamp["bufs"], mvp,
+                                 None if stamp["new"] else group,
+                                 px_per_unit=self.view.scale * factor, only=kind)
+
+    def _draw_overlay_scene(self, gl, group: int, kind: str) -> None:
+        if self._overlay_scene is not None and self._overlay_bufs:
+            self._draw_whole(gl, self._overlay_scene, self._overlay_bufs,
+                             self._mvp(*self._overlay_scene.origin, space=True),
+                             group, only=kind)
 
     def _draw_live_viewport(self, gl) -> None:
         """The active viewport's model content, scissored to its frame.

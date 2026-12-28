@@ -8,6 +8,9 @@
   objects carries, in the model, on the sheets and in the PDF; it can be picked,
   moved, copied, turned, scaled by its corners and undone, and is saved as it
   came. One whose picture cannot be read shows its frame with a cross.
+- **An edited object keeps its place in the draw order at once**: what had been
+  sent to the back came out over, or under, the wrong lines for a couple of
+  seconds after each edit, until the drawing was redrawn.
 - **Moving a selection with the raw objects of other civil programs in it no
   longer fails half-way**: they stay where they are, the rest moves, and the
   command says so.

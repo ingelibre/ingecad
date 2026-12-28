@@ -1584,13 +1584,16 @@ def build_scene_for_entities(document: Document, entities, flatten: float,
     the MODEL's but they are drawn on the white sheet, and an ACI 7 line
     resolved against the model's dark background would be white on white.
     """
+    from core.draworder import order_groups
     from core.isolate import hidden_handles
 
     # The overlay never draws raster quads (pack() below is not handed the
     # images), so loading their pixels here was pure waste — and during a
     # live image grip drag this runs per mouse move, which on a scanned
     # sheet re-read 36 MB from disk 30 times per second.
-    backend = _CornersOnlyBackend(flatten)
+    # And it keeps what was sent to the back at the back (DRAWORDER): the
+    # viewport draws it under the drawing, group by group.
+    backend = _CornersOnlyBackend(flatten, order_groups(document.current_space()))
     context = TolerantRenderContext(document.doc)
     _apply_space_colors(context, document, canvas)
     frontend = TolerantFrontend(context, backend, frontend_config(flatten, document))

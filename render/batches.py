@@ -128,6 +128,21 @@ class Batch:
         """The DRAWORDER groups this batch has ranges in."""
         return set(np.unique(self.groups).tolist()) if len(self.groups) else set()
 
+    def group_runs(self, group: Optional[int]) -> list[tuple[int, int]]:
+        """Merged (first, count) vertex runs of one DRAWORDER group, or of
+        all with None."""
+        if group is None:
+            return [(0, self.vertex_count)] if self.vertex_count else []
+        idx = np.flatnonzero(self.groups == group)
+        if not len(idx):
+            return []
+        firsts, ends = self.firsts[idx], (self.firsts + self.counts)[idx]
+        cut = np.flatnonzero(firsts[1:] != ends[:-1]) + 1
+        starts = np.concatenate(([0], cut))
+        stops = np.concatenate((cut, [len(idx)])) - 1
+        return [(int(firsts[a]), int(ends[b] - firsts[a]))
+                for a, b in zip(starts, stops)]
+
     def visible_runs(self, view_rect, px_per_unit: float,
                      min_text_px: float,
                      group: Optional[int] = None) -> list[tuple[int, int]]:
@@ -199,16 +214,19 @@ def part_of(scene: "Scene", handles) -> "Optional[Scene]":
                           + np.arange(total)]
         corners.append(data["pos"].min(axis=0))
         corners.append(data["pos"].max(axis=0))
-        # one draw per lineweight run; a run of an owner may cross cells of
-        # the grid, never a bucket, so its first vertex names its weight
+        # one draw per run of a DRAWORDER group and lineweight; a run of an
+        # owner may cross cells of the grid, never a bucket, so its first
+        # vertex names both
         own = np.searchsorted(batch.firsts, firsts, side="right") - 1
         weights = np.array([r.lineweight for r in batch.ranges])[own]
-        new = np.concatenate(([True], weights[1:] != weights[:-1]))
+        groups = batch.groups[own]
+        new = np.concatenate(([True], (weights[1:] != weights[:-1])
+                              | (groups[1:] != groups[:-1])))
         begin = np.flatnonzero(new)
         end = np.concatenate((begin[1:], [len(run)]))
         parts[name] = Batch(data, [
             DrawRange("", int(starts[b]), int(starts[e] - starts[b]),
-                      float(weights[b])) for b, e in zip(begin, end)])
+                      float(weights[b]), int(groups[b])) for b, e in zip(begin, end)])
     ox, oy = scene.origin
     low, high = np.min(corners, axis=0), np.max(corners, axis=0)
     return Scene(origin=scene.origin,

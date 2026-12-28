@@ -52,6 +52,7 @@ from tools.xrefs import XREF_TOOL_CLASSES
 from tools.zoom_window import ZOOM_TOOL_CLASSES   # #80
 from tools.ucs_tool import UCS_TOOL_CLASSES         # #91
 from views.apertures import GRIP_PX, PICKBOX_DEFAULT, SNAP_PX
+from views.big_edits import makes_new
 
 # Overlay entities beyond this schedule an idle merge into the base scene
 # (the overlay is re-tessellated per edit, so it must not grow unbounded).
@@ -1880,7 +1881,8 @@ class ToolController(QObject):
         self._stamp_records[key] = rec
         if self._ghost_cache is not None and self._ghost_cache[0] is ghost_ents:
             rec["scene"] = self._ghost_cache[1]
-            self.window.viewport.add_stamp(key, rec["scene"], dx, dy)
+            self.window.viewport.add_stamp(key, rec["scene"], dx, dy,
+                                           new=makes_new(command))
         else:
             # ghost still tessellating: the stamp appears when it lands
             self._pending_stamps.append(key)
@@ -2437,7 +2439,8 @@ class ToolController(QObject):
                 rec["scene"] = self._ghost_cache[1]
             if rec["scene"] is not None:
                 vp.add_stamp(key, rec["scene"], dx, dy,
-                             rec.get("angle", 0.0), rec.get("factor", 1.0))
+                             rec.get("angle", 0.0), rec.get("factor", 1.0),
+                             new=makes_new(command))
             else:
                 self._pending_stamps.append(key)
         self.big_edits.flip(command, rec, was_on)
@@ -3086,7 +3089,8 @@ class ToolController(QObject):
             self._pending_stamps.remove(key)
             if scene is not None:
                 rec["scene"] = scene
-                self.window.viewport.add_stamp(key, scene, rec["dx"], rec["dy"])
+                self.window.viewport.add_stamp(
+                    key, scene, rec["dx"], rec["dy"], new=makes_new(rec["command"]))
             else:
                 # tessellation failed: let a background regen reconcile
                 del self._stamp_records[key]
