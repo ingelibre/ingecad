@@ -1298,6 +1298,8 @@ class TolerantFrontend(Frontend):
         from core import block_box
 
         quick = {"INSERT": block_box.insert_extents,
+                 "LINE": block_box.stroke_extents,
+                 "LWPOLYLINE": block_box.stroke_extents,
                  "ACAD_PROXY_ENTITY": block_box.proxy_extents}
         try:
             ask = quick.get(entity.dxftype())

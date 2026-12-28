@@ -267,6 +267,17 @@ def insert_extents(insert):
     return box if all(map(math.isfinite, box)) else None
 
 
+def stroke_extents(entity):
+    """(x0, y0, x1, y1) of a LINE or an LWPOLYLINE, or None: ask ezdxf."""
+    try:
+        _follows, points = _points_of(entity)
+        xs, ys = zip(*points)
+    except Exception:
+        return None
+    box = min(xs), min(ys), max(xs), max(ys)
+    return box if all(map(math.isfinite, box)) else None
+
+
 class _ProxyWalk(ProxyGraphic):
     """An object of another program carries its own picture, mostly lines:
     their points are kept as they are read, no entity is made of them."""

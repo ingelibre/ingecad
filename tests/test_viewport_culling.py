@@ -262,7 +262,7 @@ def test_what_is_out_of_view_is_dropped_before_anything_is_worked_out(
             e.dxftype() for e in es) or extents(es, **k))
     culled = _picture(backend.build_scene(document, "Layout1"))
     assert 0 < sum(i in model for i in resolved) < 30     # of 121, twice
-    assert "INSERT" not in measured
+    assert not {"INSERT", "LINE"} & set(measured)
 
     # ... and the picture is the one of drawing it all and clipping
     monkeypatch.setattr(backend, "_viewport_model_rect", lambda vp: None)
