@@ -109,6 +109,16 @@ New, made necessary by what 0.15 does differently:
   1656 corpus drawings that open come out byte for byte the same.
   Compare builds made with the same recipe: with other CFLAGS a dozen damaged
   drawings differ in values their file does not hold.
+- **A DXF was written with millions of tiny `fprintf`** (2026-12-28).
+  `out_dxf.c` gathers them in a buffer (`dxf_out`) and formats whole numbers,
+  handles and strings itself. Linux gains 20%; `dwg2dxf.exe` under Wine, whose
+  runtime hands every call to the system, takes 1.1 s instead of 3.4 with a 5
+  MB plan. 518 corpus drawings come out byte for byte the same on Linux, and
+  165 of 166 are the same from the `.exe` (one unsigned number prints signed).
+- **An empty wide string stopped the Windows programs** (2026-12-28): there
+  `bit_wcs2len` is `wcslen`, which does not take NULL as our own does. Seen in
+  `dxf2dwg.exe` with a DXF of 2007 or later holding an empty XRECORD string;
+  IngeCAD hands it R2000 ones, so it never got there.
 
 ODA as the judge, 119 corpus drawings through IngeCAD's whole save path
 (load, intermediate DXF, `dxf2dwg`), 0.14.8597 stack against this one: 105

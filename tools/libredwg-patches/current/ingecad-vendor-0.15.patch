@@ -1843,3 +1843,260 @@ index 9aa0492..d0481ff 100644
  } Dwg_Object_BLOCKSCALEACTION;
  
  typedef struct _dwg_BLOCKSTRETCHACTION_handles {
+--- a/src/bits.h
++++ b/src/bits.h
+@@ -255,7 +255,8 @@
+                                        const BITCODE_TU restrict wstr);
+ 
+ #ifdef HAVE_NATIVE_WCHAR2
+-#  define bit_wcs2len(wstr) wcslen (wstr)
++// NULL is an empty string, as in our own bit_wcs2len
++#  define bit_wcs2len(wstr) ((wstr) ? wcslen (wstr) : 0)
+ #  ifdef HAVE_WCSNLEN
+ #    define bit_wcs2nlen(wstr, maxlen) wcsnlen (wstr, maxlen)
+ #  else
+@@ -267,7 +268,7 @@
+ #  else
+ #    define bit_wcs2dup(src) wcsdup (src)
+ #  endif
+-#  define bit_wcs2cmp(dest, src) wcscmp (s1, s2)
++#  define bit_wcs2cmp(s1, s2) wcscmp (s1, s2)
+ #else
+ /* length of UCS-2 string */
+ size_t bit_wcs2len (const BITCODE_TU restrict wstr);
+--- a/src/out_dxf.c
++++ b/src/out_dxf.c
+@@ -26,6 +26,9 @@
+ 
+ #include "config.h"
+ #include <stdio.h>
++#include <stdarg.h>
++#include <stdint.h>
++#include <math.h>
+ #include <stdlib.h>
+ #include <string.h>
+ #include <assert.h>
+@@ -83,6 +86,179 @@
+                      const int dxf, const int opt);
+ 
+ /*--------------------------------------------------------------------------------
++ * Output buffer
++ *
++ * A DXF is written a group at a time: some millions of tiny fprintf calls.
++ * The Windows C runtime hands each one to the system, or takes several times
++ * longer than others to format it. So they are gathered here, and the few
++ * conversions used for nearly all groups are done in place. Active only
++ * inside dwg_write_dxf; for any other stream these are the plain functions.
++ */
++static struct
++{
++  FILE *fh; /* the stream being gathered, or NULL */
++  size_t len;
++  char buf[1 << 18];
++} dxf_out;
++
++#define DXF_OUT_ROOM 4096
++
++static void
++dxf_out_flush (void)
++{
++  if (dxf_out.fh && dxf_out.len)
++    fwrite (dxf_out.buf, 1, dxf_out.len, dxf_out.fh);
++  dxf_out.len = 0;
++}
++
++static size_t
++dxf_out_write (const void *restrict data, const size_t size, const size_t num,
++               FILE *restrict fh)
++{
++  const size_t len = size * num;
++  if (!fh || fh != dxf_out.fh)
++    return fwrite (data, size, num, fh);
++  if (len > sizeof (dxf_out.buf) - dxf_out.len)
++    dxf_out_flush ();
++  if (len > sizeof (dxf_out.buf))
++    return fwrite (data, size, num, fh);
++  memcpy (&dxf_out.buf[dxf_out.len], data, len);
++  dxf_out.len += len;
++  return num;
++}
++
++static int
++dxf_out_putc (const int c, FILE *fh)
++{
++  if (!fh || fh != dxf_out.fh)
++    return fputc (c, fh);
++  if (dxf_out.len == sizeof (dxf_out.buf))
++    dxf_out_flush ();
++  dxf_out.buf[dxf_out.len++] = (char)c;
++  return (unsigned char)c;
++}
++
++static int
++dxf_out_puts (const char *restrict str, FILE *restrict fh)
++{
++  if (!fh || fh != dxf_out.fh)
++    return fputs (str, fh);
++  dxf_out_write (str, 1, strlen (str), fh);
++  return 0;
++}
++
++/* num in base 10 or 16, right-aligned in width; returns the end */
++static char *
++dxf_out_num (char *restrict d, uint64_t num, const bool negative,
++             const unsigned base, const int width)
++{
++  char tmp[24];
++  int n = 0;
++  do
++    tmp[n++] = "0123456789ABCDEF"[num % base];
++  while (num /= base);
++  if (negative)
++    tmp[n++] = '-';
++  for (int i = n; i < width; i++)
++    *d++ = ' ';
++  while (n)
++    *d++ = tmp[--n];
++  return d;
++}
++
++/* The conversions of nearly every group: %s, %i, %d, %u and %X, the numbers
++   with a width and a length. Returns NULL for any other, or if it is long. */
++static char *
++dxf_out_format (char *restrict d, const char *restrict fmt, va_list ap)
++{
++  const char *const end = d + DXF_OUT_ROOM;
++  for (; *fmt; fmt++)
++    {
++      int width = 0, longs = 0;
++      if (end - d < 128)
++        return NULL;
++      if (*fmt != '%')
++        {
++          *d++ = *fmt;
++          continue;
++        }
++      fmt++;
++      if (*fmt == 's')
++        {
++          const char *str = va_arg (ap, const char *);
++          const size_t len = str ? strlen (str) : 0;
++          if (!str || len > (size_t)(end - d) - 128)
++            return NULL;
++          memcpy (d, str, len);
++          d += len;
++          continue;
++        }
++      if (*fmt >= '1' && *fmt <= '9')
++        width = *fmt++ - '0';
++      if (!strncmp (fmt, "I64", 3)) /* PRIX64 of msvcrt */
++        {
++          longs = 2;
++          fmt += 3;
++        }
++      for (; *fmt == 'l' && longs < 2; fmt++)
++        longs++;
++      if (*fmt == 'i' || *fmt == 'd')
++        {
++          const int64_t num = longs == 2   ? (int64_t)va_arg (ap, long long)
++                              : longs == 1 ? (int64_t)va_arg (ap, long)
++                                           : (int64_t)va_arg (ap, int);
++          d = dxf_out_num (d, num < 0 ? 0 - (uint64_t)num : (uint64_t)num,
++                           num < 0, 10, width);
++        }
++      else if (*fmt == 'u' || *fmt == 'X')
++        {
++          const uint64_t num
++              = longs == 2   ? (uint64_t)va_arg (ap, unsigned long long)
++                : longs == 1 ? (uint64_t)va_arg (ap, unsigned long)
++                             : (uint64_t)va_arg (ap, unsigned);
++          d = dxf_out_num (d, num, false, *fmt == 'u' ? 10 : 16, width);
++        }
++      else
++        return NULL;
++    }
++  return d;
++}
++
++ATTRIBUTE_FORMAT (2, 3)
++static int
++dxf_out_printf (FILE *restrict fh, const char *restrict fmt, ...)
++{
++  va_list ap;
++  int n;
++
++  if (fh && fh == dxf_out.fh)
++    {
++      char *start, *stop;
++      if (sizeof (dxf_out.buf) - dxf_out.len < DXF_OUT_ROOM)
++        dxf_out_flush ();
++      start = &dxf_out.buf[dxf_out.len];
++      va_start (ap, fmt);
++      stop = dxf_out_format (start, fmt, ap);
++      va_end (ap);
++      if (stop)
++        {
++          dxf_out.len += (size_t)(stop - start);
++          return (int)(stop - start);
++        }
++      dxf_out_flush (); /* in its place, after what was gathered */
++    }
++  va_start (ap, fmt);
++  n = vfprintf (fh, fmt, ap);
++  va_end (ap);
++  return n;
++}
++
++#define fprintf dxf_out_printf
++#define fputs dxf_out_puts
++#define fputc dxf_out_putc
++#define fwrite dxf_out_write
++
++/*--------------------------------------------------------------------------------
+  * MACROS
+  */
+ 
+@@ -432,6 +608,13 @@
+       if (bit_isnan (value))
+         value = 0.0;
+ #endif
++      // most are whole numbers, which need no rounding
++      if (fabs (value) < 1e9 && value == (double)(int32_t)value
++          && (value != 0.0 || !signbit (value)))
++        {
++          fprintf (dat->fh, "%i.0\r\n", (int)value);
++          return;
++        }
+       snprintf (_buf, 127, DXF_FORMAT_FLT, value);
+       // DBL_MAX and DBL_MIN, "no value" in a dynamic block, were rounded out
+       // of range: to infinity and to a denormal, which is read as nan
+@@ -5037,8 +5220,8 @@
+ }
+ 
+ AFL_GCC_TOOBIG
+-EXPORT int
+-dwg_write_dxf (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
++static int
++dxf_write_all (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
+ {
+   const int minimal = dwg->opts & DWG_OPTS_MINIMAL;
+   int error;
+@@ -5127,6 +5310,18 @@
+ fail:
+   return 1;
+ }
++
++EXPORT int
++dwg_write_dxf (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
++{
++  int error;
++  dxf_out.fh = dat->fh;
++  dxf_out.len = 0;
++  error = dxf_write_all (dat, dwg);
++  dxf_out_flush ();
++  dxf_out.fh = NULL;
++  return error;
++}
+ AFL_GCC_POP
+ 
+ #endif // DISABLE_DXF
