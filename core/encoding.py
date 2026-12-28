@@ -476,17 +476,97 @@ def _withdraw_class_versions(doc, marked: list, registered: list) -> None:
         doc.appids.remove(appid)
 
 
+# -- what an R2000 file cannot carry ------------------------------------------
+#: Parametric constraints (2010 and later) reach the model with most of
+#: their content missing: LibreDWG knows only the start of these objects.
+#: Written back, one such stump makes the classic CAD refuse the WHOLE
+#: drawing. An R2000 has no constraints anyway, so they stay out of the file.
+_LEFT_OUT_OF_R2000 = "ACDBASSOC"
+
+
+def _leave_out_constraints(doc) -> list:
+    """Take the constraint objects, and what points at them, out of what is
+    written; return the calls that put everything back."""
+    space = doc.objects._entity_space
+    gone = {obj.dxf.handle for obj in space
+            if obj.is_alive and obj.dxftype().startswith(_LEFT_OUT_OF_R2000)}
+    if not gone:
+        return []
+    dictionaries = [obj for obj in space
+                    if obj.is_alive and obj.dxftype() == "DICTIONARY"]
+    inner = {obj.dxf.handle for obj in dictionaries}
+
+    def handle_of(value):
+        if isinstance(value, str):
+            return value
+        return value.dxf.get("handle") if value.is_alive else None
+
+    # a dictionary that held nothing but constraints goes with them, and so
+    # does the one that held only that dictionary
+    keep, found = {}, True
+    while found:
+        found = False
+        for dictionary in dictionaries:
+            handle = dictionary.dxf.handle
+            if handle in gone:
+                continue
+            data = keep.get(handle, dictionary._data)
+            left = {k: v for k, v in data.items() if handle_of(v) not in gone}
+            if len(left) == len(data):
+                continue
+            found = True
+            keep[handle] = left
+            # (an entity's own dictionary stays: the entity names it)
+            if (not left and set(dictionary._data) == {"ACAD_ASSOCNETWORK"}
+                    and dictionary.dxf.owner in inner):
+                gone.add(handle)
+    undo = []
+    for dictionary in dictionaries:
+        if dictionary.dxf.handle in keep:
+            undo.append((setattr, dictionary, "_data", dictionary._data))
+            dictionary._data = keep[dictionary.dxf.handle]
+    undo.append((setattr, space, "entities", space.entities))
+    space.entities = [o for o in space.entities
+                      if not o.is_alive or o.dxf.handle not in gone]
+    for entity in doc.entitydb.values():
+        reactors = entity.reactors if entity.is_alive else None
+        if reactors is not None and not gone.isdisjoint(reactors.reactors):
+            undo.append((setattr, reactors, "reactors", reactors.reactors))
+            reactors.reactors = type(reactors.reactors)(
+                h for h in reactors.reactors if h not in gone)
+    return undo
+
+
+def _give_layers_a_colour(doc) -> list:
+    """An R2000 layer has a colour of the palette and nothing else. One with a
+    true colour comes with 256, "by layer", which no layer can be."""
+    from core.plotstyles import nearest_aci
+
+    undo = []
+    for layer in doc.layers:
+        colour = layer.dxf.get("color", 7)
+        if 0 < abs(colour) < 256 or not layer.dxf.hasattr("true_color"):
+            continue
+        # (set() would correct 256 to 7: what came is what goes back)
+        undo.append((layer.dxf.unprotected_set, "color", colour))
+        layer.dxf.set("color", nearest_aci(layer.rgb) * (-1 if colour < 0 else 1))
+    return undo
+
+
 @contextmanager
 def _as_r2000(doc):
     """The drawing as R2000 while it is written, then exactly as it was."""
     old_version = doc.dxfversion
     fields = _downgrade_fields(doc)
     marked, registered = _state_class_versions(doc)
+    changed = _give_layers_a_colour(doc) + _leave_out_constraints(doc)
     try:
         doc.dxfversion = INTERMEDIATE_DXF_VERSION
         yield
     finally:
         doc.dxfversion = old_version
+        for call, *arguments in changed:
+            call(*arguments)
         for sub, original in fields:
             sub[:] = original
         _withdraw_class_versions(doc, marked, registered)

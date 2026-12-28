@@ -64,6 +64,13 @@ New, made necessary by what 0.15 does differently:
   DXF converts in 0.9 s instead of 2.1. Of 160 corpus plans every one comes
   out byte for byte the same, but one the old converter itself writes
   differently each time.
+- **What the classic CAD's AUDIT found in our files** (2026-12-28), all in
+  `in_dxf.c`: an anonymous block header is now `*D` plus its flag, the number
+  staying with the BLOCK (`*D12` with no flag became `*D1212`); a hatch points
+  at its boundary with an absolute soft pointer, not an offset; and the
+  position of a dynamic block's grip is read as such, not as EED without an
+  owner (`"AcDbBlockgrip"` was a typo). 160 corpus plans read back the same
+  but for those three things.
 - **Embedded pictures were read and written a byte at a time** (2026-12-27).
   `VALUE_BINARY` called `fprintf ("%02X")` for each byte, 70% of the time of
   a 92 MB plan with 36 OLE photos: whole lines from a table now

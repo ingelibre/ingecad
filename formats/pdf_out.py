@@ -36,6 +36,7 @@ def _plot_context(doc, table):
 
     # the canvas's context: what it forgives on screen it forgives on paper,
     # and the frontend makes another of the same kind for each xref
+    from core.plotstyles import nearest_aci as _nearest_aci
     from render.backend import TolerantRenderContext
 
     if table is None or table.named:
@@ -86,18 +87,6 @@ def _plot_context(doc, table):
 def _hex_to_rgb(value: str) -> tuple[int, int, int]:
     value = value.lstrip("#")
     return int(value[0:2], 16), int(value[2:4], 16), int(value[4:6], 16)
-
-
-def _nearest_aci(rgb) -> int:
-    from ezdxf import colors as _colors
-
-    best, best_d = 7, None
-    for aci in range(1, 256):
-        r, g, b = _colors.int2rgb(_colors.DXF_DEFAULT_COLORS[aci])
-        d = (r - rgb[0]) ** 2 + (g - rgb[1]) ** 2 + (b - rgb[2]) ** 2
-        if best_d is None or d < best_d:
-            best, best_d = aci, d
-    return best
 
 
 def plot_style_for(document, layout_name: str | None, ctb: str | None):

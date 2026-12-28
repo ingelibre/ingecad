@@ -54,6 +54,12 @@
   drawing, and makes and checks the DWG while you go on. "Saved" shows when the
   file is on the disk. Closing the drawing or the program, or saving again,
   waits for it; if it fails you are told, and the drawing counts as unsaved.
+- **Drawings saved as DWG open in other CAD programs without errors**: one with
+  parametric constraints was refused as damaged, and every numbered block
+  (each dimension has one), associative hatch and layer with a true colour was
+  an error of the other program's check. A 5 MB plan went from 486 errors to
+  22. Constraints are not kept in the DWG, whose format has none; the geometry
+  is. The grips of dynamic blocks no longer lose their position.
 - **A drawing whose dimension style names a missing arrow block, text style or
   linetype can be saved.** It opened, and every attempt to save it failed.
 - **A drawing whose list of annotation scales names one that is not in the file

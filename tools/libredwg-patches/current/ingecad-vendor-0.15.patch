@@ -942,3 +942,93 @@ index 9aa0492..d0481ff 100644
            }                                                                   \
        }                                                                       \
    }
+--- a/src/in_dxf.c
++++ b/src/in_dxf.c
+@@ -4346,6 +4346,9 @@
+         {
+           BITCODE_H ref
+               = dwg_add_handleref (obj->parent, 4, pair->value.u, obj);
++          // absolute: a soft pointer to a boundary written as an offset
++          // (6, 8, 10, 12) is "Boundary Undefined" to AutoCAD
++          dwg_add_handle (&ref->handleref, 4, pair->value.u, NULL);
+           CHK_paths;
+           hdl_idx++;
+           if ((unsigned)hdl_idx > o->paths[j].num_boundary_handles)
+@@ -14186,7 +14189,14 @@
+           if (pair->code != 280 && strEQc (name, "XRECORD")
+               && strEQc (subclass, "AcDbXrecord"))
+             pair = add_xdata (dat, obj, pair);
+-          else if (pair->code >= 1000 && pair->code < 1999)
++          else if (pair->code >= 1000 && pair->code < 1999
++                   // The grips and parameters of a dynamic block have fields
++                   // of their own in this range: bg_location, 1010. EED
++                   // always starts with a 1001.
++                   && !(pair->code != 1001 && obj->supertype == DWG_SUPERTYPE_OBJECT
++                        && !obj->tio.object->eed
++                        && obj->fixedtype > DWG_TYPE_GROUP
++                        && memBEGINc (obj->name, "BLOCK")))
+             add_eed (obj, obj->name, pair);
+           else if (pair->code == 310 && strEQc (obj->name, "BLOCK_HEADER"))
+             {
+@@ -15218,7 +15228,7 @@
+               else
+                 goto search_field;
+             }
+-          else if (pair->code == 91 && strEQc (subclass, "AcDbBlockgrip"))
++          else if (pair->code == 91 && strEQc (subclass, "AcDbBlockGrip"))
+             {
+               pair = add_AcDbBlockGrip (obj, (char *)_obj, dat, pair);
+               if (!pair) // success
+@@ -18683,6 +18693,43 @@
+     }
+ }
+ 
++// A DWG names every anonymous block "*D", "*U", ... and flags it; its number
++// stays with the BLOCK entity only. The DXF has "*D12" in both, and a header
++// with the number and no flag gets another one from AutoCAD: "*D1212".
++static void
++fixup_anonymous_blocks (Dwg_Data *restrict dwg)
++{
++  for (BITCODE_BL i = 0; i < dwg->num_objects; i++)
++    {
++      Dwg_Object *obj = &dwg->object[i];
++      Dwg_Object_BLOCK_HEADER *hdr;
++      Dwg_Object *blk;
++      char *name;
++      if (obj->fixedtype != DWG_TYPE_BLOCK_HEADER || !obj->tio.object)
++        continue;
++      hdr = obj->tio.object->tio.BLOCK_HEADER;
++      name = hdr ? hdr->name : NULL;
++      if (!name || IS_FROM_TU_DWG (dwg) || name[0] != '*' || !name[1]
++          || !strchr ("ADETUX", name[1]) || !name[2]
++          || strspn (&name[2], "0123456789") != strlen (&name[2]))
++        continue;
++      // the number must be kept somewhere
++      // dwg_ref_object would cache objects the encoder still moves
++      blk = hdr->block_entity
++                ? dwg_resolve_handle_silent (dwg,
++                                             hdr->block_entity->absolute_ref)
++                : NULL;
++      if (!blk || blk->fixedtype != DWG_TYPE_BLOCK
++          || !blk->tio.entity->tio.BLOCK->name
++          || strNE (blk->tio.entity->tio.BLOCK->name, name)
++          || blk->tio.entity->tio.BLOCK->name == name)
++        continue;
++      name[2] = '\0';
++      hdr->anonymous = 1;
++      hdr->flag |= 1;
++    }
++}
++
+ EXPORT int
+ dwg_read_dxf (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
+ {
+@@ -18963,6 +19010,8 @@
+   if (dwg->header.version <= R_2000
+       && (dwg->header.from_version > R_2000 || (dwg->opts & DWG_OPTS_INDXF)))
+     dwg_fixup_BLOCKS_entities (dwg);
++  if (dwg->header.version >= R_13b1)
++    fixup_anonymous_blocks (dwg);
+   LOG_TRACE ("import from DXF\n");
+   if (error > DWG_ERR_CRITICAL)
+     return error;

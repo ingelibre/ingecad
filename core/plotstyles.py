@@ -158,3 +158,16 @@ def load(name_or_path: str, where: Optional[Path] = None) -> Optional[PlotStyleT
         return PlotStyleTable(path)
     except Exception:            # noqa: BLE001 - a broken table plots like none
         return None
+
+
+def nearest_aci(rgb) -> int:
+    """The colour of the classic palette closest to ``rgb``."""
+    from ezdxf import colors as _colors
+
+    best, best_d = 7, None
+    for aci in range(1, 256):
+        r, g, b = _colors.int2rgb(_colors.DXF_DEFAULT_COLORS[aci])
+        d = (r - rgb[0]) ** 2 + (g - rgb[1]) ** 2 + (b - rgb[2]) ** 2
+        if best_d is None or d < best_d:
+            best, best_d = aci, d
+    return best
