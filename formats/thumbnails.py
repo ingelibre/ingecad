@@ -258,8 +258,15 @@ def _render(path: Path, size):
         # A hair of margin so the outermost line is not clipped by the frame.
         margin = 0.02 * max(source.width(), source.height())
         source = source.adjusted(-margin, -margin, margin, margin)
-        scene.render(painter, QRectF(0, 0, size[0], size[1]), source,
-                     Qt.KeepAspectRatio)
+        scale = min(size[0] / source.width(), size[1] / source.height())
+        width, height = source.width() * scale, source.height() * scale
+        # A drawing is y-up and a picture y-down: the painter is flipped, as
+        # the plot does (formats.pdf_out). Without it plans read upside down.
+        painter.translate(0.0, size[1])
+        painter.scale(1.0, -1.0)
+        scene.render(painter, QRectF((size[0] - width) / 2,
+                                     (size[1] - height) / 2, width, height),
+                     source, Qt.KeepAspectRatio)
     finally:
         painter.end()
     return image

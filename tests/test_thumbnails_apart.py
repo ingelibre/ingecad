@@ -42,6 +42,24 @@ def test_it_is_the_picture_this_process_draws(qapp, plan):
     assert not _left(plan)
 
 
+@pytest.mark.parametrize("size", [(128, 80), (80, 128)])
+def test_the_picture_is_not_upside_down(qapp, tmp_path, size):
+    path = tmp_path / "up.dxf"
+    doc = ezdxf.new()
+    msp = doc.modelspace()
+    msp.add_lwpolyline([(0, 0), (100, 0), (100, 60), (0, 60)], close=True)
+    msp.add_solid([(0, 40), (30, 40), (0, 60), (30, 60)],
+                  dxfattribs={"color": 1})             # top left corner
+    doc.saveas(path)
+    image = thumbnails._render(path, size)
+    red = [(x, y) for x in range(size[0]) for y in range(size[1])
+           if image.pixelColor(x, y).red() > 200
+           and image.pixelColor(x, y).green() < 60]
+    assert red
+    assert max(x for x, _y in red) < size[0] / 2
+    assert max(y for _x, y in red) < size[1] / 2
+
+
 def test_the_welcome_window_does_not_draw_it_itself(qapp, plan, monkeypatch):
     from views.startup_dialog import _ThumbnailWorker
 

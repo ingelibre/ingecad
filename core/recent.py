@@ -86,6 +86,11 @@ def clear() -> None:
     _write_raw([])
 
 
+#: Raised when thumbnails are drawn differently, so that the ones kept are made
+#: again (2: the ones this program draws were upside down).
+_THUMBNAILS = 2
+
+
 def thumbnail_path(path) -> Path:
     """Where this drawing's thumbnail is cached.
 
@@ -98,5 +103,5 @@ def thumbnail_path(path) -> Path:
     except OSError:
         stamp = "0"
     digest = hashlib.sha1(
-        f"{path}|{stamp}".encode("utf-8", "replace")).hexdigest()[:16]
+        f"{path}|{stamp}|{_THUMBNAILS}".encode("utf-8", "replace")).hexdigest()[:16]
     return cache_dir() / "thumbnails" / f"{digest}.png"

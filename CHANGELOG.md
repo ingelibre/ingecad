@@ -48,6 +48,8 @@
   off or frozen, inside blocks and external references too (#181).
 - **The welcome window no longer stalls** while it makes the pictures of the
   recent drawings: another process draws them, behind everything else.
+- **The pictures of the recent drawings are the right way up**: those of
+  drawings that carry no preview of their own were upside down.
 - **The window comes up sooner**: the icons are no longer measured at every
   start, network code is loaded only when something is fetched, the plugins
   come compiled, and on Windows the graphics driver loads alongside.
