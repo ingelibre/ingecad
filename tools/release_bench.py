@@ -85,6 +85,9 @@ def run_one(src: Path, out: Path, tree: str) -> dict:
     win.maybe_save_changes = lambda: True
     from PySide6.QtWidgets import QMessageBox
     QMessageBox.warning = staticmethod(lambda *a, **k: None)   # modal: would hang
+    # what the save cannot keep (solids, civil objects) is asked: say yes. It
+    # waited 550 s for an answer in the first comparison of 0.8.3
+    win._ask_to_lose = lambda *a, **k: True
     tc, vp = win.tools, win.viewport
 
     gap = {"last": None, "worst": 0.0}
