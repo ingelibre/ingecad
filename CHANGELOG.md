@@ -42,6 +42,8 @@
 - **On Windows, a double-clicked drawing is prepared while the program
   starts**, as on Linux: a second process converts, reads and draws it as the
   window comes up.
+- **Closing the window while a drawing was still opening** could leave the
+  program running with no window on Windows.
 - **The window comes up sooner**: the icons are no longer measured at every
   start, network code is loaded only when something is fetched, the plugins
   come compiled, and on Windows the graphics driver loads alongside.

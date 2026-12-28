@@ -92,7 +92,9 @@ def test_the_graphics_driver_can_be_loaded_early():
     from core import gl_early
 
     if sys.platform == "win32":
-        assert gl_early._ask() >= 0
-        gl_early.load().join(30)
+        gl_early._make_one()              # a machine without OpenGL says no
+        loading = gl_early.load()
+        loading.join(30)
+        assert not loading.is_alive()
     else:
         assert gl_early.load() is None

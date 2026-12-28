@@ -23,6 +23,7 @@ Usage::
 """
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from core.paths import app_root
@@ -37,6 +38,8 @@ __all__ = ["tr", "set_language", "current_language", "available_languages",
 _catalog: dict[str, str] = {}
 _command_names: dict[str, str] = {}
 _lang = "en"
+#: The last listing of the packs' folder, and the packs found in it.
+_found = None
 
 
 def i18n_dir() -> Path:
@@ -45,12 +48,22 @@ def i18n_dir() -> Path:
 
 
 def language_packs() -> dict[str, LanguagePack]:
-    """Every installed language, keyed by code. Read from disk each call.
+    """Every installed language, keyed by code.
 
-    Cheap (a directory listing and a few small files) and always current, so
-    a language dropped in while the app runs shows up on the next menu build.
+    Always current, so a language dropped in while the app runs shows up on
+    the next menu build; the packs' own files are read again only when the
+    listing of the folder says something changed (a start asks eight times).
     """
-    return discover(i18n_dir())
+    global _found
+    folder = i18n_dir()
+    try:
+        with os.scandir(folder) as entries:
+            now = (folder, sorted((e.name, e.stat().st_mtime_ns) for e in entries))
+    except OSError:
+        return discover(folder)
+    if _found is None or _found[0] != now:
+        _found = now, discover(folder)
+    return dict(_found[1])
 
 
 def available_languages() -> list[str]:

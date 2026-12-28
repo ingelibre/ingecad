@@ -25,6 +25,7 @@ if __name__ == "__main__":
     times.start()
 
 from PySide6.QtCore import QSettings
+from core import no_features  # noqa: F401 - before what follows
 from PySide6.QtCore import QCoreApplication
 from PySide6.QtGui import QSurfaceFormat
 from PySide6.QtWidgets import QApplication
@@ -388,7 +389,7 @@ def main() -> int:
         opened = _startup_choice(window)
     import shiboken6
 
-    if not shiboken6.isValid(window):
+    if not shiboken6.isValid(window) or window.closed:
         # closed during the start-up dialogs: a closed window is destroyed
         # (WA_DeleteOnClose), and there is nothing left to run
         return 0
@@ -397,6 +398,9 @@ def main() -> int:
     _offer_appimage_integration(window)
     # drawings handed over during the start-up dialogs open now
     instance.set_target(_open_handed_over)
+    from views.main_window import ENDS_WITH_ITS_WINDOWS
+
+    app.setProperty(ENDS_WITH_ITS_WINDOWS, True)
     try:
         return app.exec()
     finally:

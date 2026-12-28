@@ -300,6 +300,16 @@ def _lineweight_name(value: int) -> str:
 ZOOM_PROMPT = ("Specify corner of window, enter a scale factor (nX or nXP), or "
                "[All/Center/Extents/Previous/Scale/Window] <Extents>:")
 
+#: Set on the application by main.py: the program ends with its last window.
+ENDS_WITH_ITS_WINDOWS = "ingecad_ends_with_its_windows"
+
+
+def _end_without_windows() -> None:
+    if not any(isinstance(w, MainWindow) and not w.closed
+               for w in QApplication.topLevelWidgets()):
+        QApplication.exit(0)
+
+
 class MainWindow(DocumentTabsMixin, QMainWindow):
     # A live viewport regen must fit a frame-ish budget or pan blocks the UI.
     _VP_LIVE_BUDGET_MS = 33.0
@@ -355,6 +365,12 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
             document.active_layout = None       # MSPACE: the model is current
         else:
             document.active_layout = None if name in ("Model", "") else name
+
+    #: The window was closed (accepted): what its threads still hand over,
+    #: queued before they ended, is for nobody.
+    closed = False
+    #: While the plugins come in at the start: 1, and 2 once a menu changed.
+    _menus_wait = 0
 
     def __init__(self) -> None:
         super().__init__()
@@ -466,7 +482,13 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         self._build_toolbars()
         self._restore_toolbars()
         self.refresh_toolbar_icons()
-        self.plugins.activate_enabled()
+        self._menus_wait = 1
+        try:
+            self.plugins.activate_enabled()
+        finally:
+            rebuild, self._menus_wait = self._menus_wait == 2, 0
+        if rebuild:
+            self._build_menus()
         self.viewport.cursorMoved.connect(self._on_cursor_moved)
 
         # The canvas's own events (typing over it, the sidebar handle that
@@ -2253,6 +2275,9 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
                 self._refresh_bar_control(control, widget, ctx)
 
     def menus_changed(self) -> None:
+        if self._menus_wait:
+            self._menus_wait = 2          # once, when they are all in
+            return
         self._build_menus()
 
     def echo(self, text: str) -> None:
@@ -7217,7 +7242,10 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         if not self.maybe_save_all():      # every open drawing (#71)
             event.ignore()
             return
+        self.closed = True
+        self._pending_opens.clear()
         self._drain_workers()
+        self._loading_end()
         # GL textures and buffers go while the context is still current-able
         self.viewport.release_gl()
         # A normal exit leaves nothing behind: what the Drawing Recovery
@@ -7226,6 +7254,11 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         if self.isVisible():                 # a never-shown window has none
             QSettings().setValue(SETTING_WINDOW_GEOMETRY, self.saveGeometry())
         event.accept()
+        app = QApplication.instance()
+        if app.property(ENDS_WITH_ITS_WINDOWS):
+            # Qt ends the program by itself when the last window closes; on
+            # Windows it did not if a drawing was still being opened
+            QTimer.singleShot(0, app, _end_without_windows)
 
     def restore_window_geometry(self) -> bool:
         """The size, place and maximized state the window was closed with
@@ -7613,6 +7646,8 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
             tr("Opening {name} cancelled.", name=self._opening_name))
 
     def _on_open_done(self, document: Document, scene) -> None:
+        if self.closed:
+            return                    # it was read for a window that is gone
         from core import recent as recent_mod
         from core import times
 
@@ -7694,6 +7729,8 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         times.mark("drawing painted")
 
     def _on_open_failed(self, error: str) -> None:
+        if self.closed:
+            return                    # it was read for a window that is gone
         self._set_busy("")
         self._loading_end()
         if getattr(self, "_open_cancelled", False):
@@ -7706,6 +7743,8 @@ class MainWindow(DocumentTabsMixin, QMainWindow):
         )
 
     def _on_open_thread_finished(self) -> None:
+        if self.closed:
+            return
         # Only the progress line is ours to clear here; the temporary message
         # is the "Opened X" confirmation _on_open_done just posted, and this
         # runs microseconds later -- clearing it wiped it before it was read.
