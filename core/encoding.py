@@ -358,7 +358,7 @@ _FIELD_DEFAULT_PAYLOAD = {
     32: ((11, 0.0), (21, 0.0), (31, 0.0)), 64: ((330, "0"),),
 }
 _FIELD_PAYLOAD_CODES = frozenset({91, 140, 1, 92, 310, 11, 21, 31, 330})
-_FIELD_R2007_ONLY = frozenset({94, 300, 302})
+_FIELD_R2007_ONLY = frozenset({94, 300, 302, 304})
 
 
 def _r2000_field_value(tags, i):
@@ -398,23 +398,35 @@ def _r2000_field_tags(tags):
     except ValueError:
         return None
     out = list(tags[:start])
-    own, i = _r2000_field_value(tags, start)
-    if own is None:
-        return None
-    out += own
+    # The field's own value stands first (as R2000 has it) or, as R2007+
+    # files have it, after the children under the key ACFD_FIELD_VALUE.
+    after = tags[start + 1].code if start + 1 < len(tags) else 0
+    own_last = tags[start].code == 93 and after in (6, 7)
+    own, i = None, start
+    if not own_last:
+        own, i = _r2000_field_value(tags, start)
+        if own is None:
+            return None
     if i >= len(tags) or tags[i].code != 93:
         return None
     count = int(tags[i].value)
-    out.append(tags[i])
+    children = [tags[i]]
     i += 1
     for _ in range(count):
         if i >= len(tags) or tags[i].code != 6:
             return None
-        out.append(tags[i])
+        children.append(tags[i])
         child, i = _r2000_field_value(tags, i + 1)
         if child is None:
             return None
-        out += child
+        children += child
+    if own_last:
+        if i >= len(tags) or tags[i].code != 7:
+            return None
+        own, i = _r2000_field_value(tags, i + 1)
+        if own is None:
+            return None
+    out += own + children
     out += [t for t in tags[i:] if t.code in (301, 9, 98)] or \
         [DXFTag(301, ""), DXFTag(98, 0)]
     return out

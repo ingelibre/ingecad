@@ -200,3 +200,62 @@ def test_a_leader_comes_back_from_the_dwg_as_it_was(tmp_path):
     assert back.context.mtext.rotation == pytest.approx(3.5)
     assert back.dxf.scale == pytest.approx(2.0)
     assert back.dxf.text_attachment_point == 3
+
+
+def _saved_and_back(doc, path):
+    doc.modelspace().add_line((0, 0), (10, 0))     # (nobody opens an empty one)
+    Document(doc).save_as(path)
+    return load_dwg(path).doc
+
+
+@needs_libredwg
+def test_a_linetype_keeps_the_shape_file_it_draws_with(tmp_path):
+    """A shape file is a text style with no name; without it the linetype
+    points at nothing and the classic CAD refuses the drawing."""
+    doc = ezdxf.new("R2018", setup=True)
+    shapes = doc.styles.add_shx("ltypeshp.shx")
+    fence = doc.linetypes.add(
+        "FENCE", 'A,.25,-.1,[132,ltypeshp.shx,x=-.1,s=.1],-.1,1', length=1.45)
+    assert (340, shapes.dxf.handle) in fence.pattern_tags.tags
+
+    back = _saved_and_back(doc, tmp_path / "fence.dwg")
+    style = back.styles.find_shx("ltypeshp.shx")
+    assert style is not None and style.dxf.flags & 1
+    used = [t.value for t in back.linetypes.get("FENCE").pattern_tags.tags
+            if t.code == 340]
+    assert used == [style.dxf.handle]
+
+
+@needs_libredwg
+def test_a_vertical_text_style_stays_vertical(tmp_path):
+    doc = ezdxf.new("R2018")
+    doc.styles.add("DOWN", font="txt.shx", dxfattribs={"flags": 4})
+    back = _saved_and_back(doc, tmp_path / "vertical.dwg")
+    assert back.styles.get("DOWN").dxf.flags & 5 == 4
+
+
+@needs_libredwg
+def test_a_field_keeps_its_value(tmp_path):
+    """The layout a DWG of 2007 or later comes in: the children first."""
+    doc = ezdxf.new("R2018")
+    end = [(94, 0), (300, ""), (302, ""), (304, "ACVALUE_END")]
+    _raw_object(
+        doc, "FIELD", doc.rootdict.dxf.handle, (100, "AcDbField"),
+        (1, "AcVar"), (2, "\\AcVar ctab"), (90, 0), (97, 0), (91, 63),
+        (92, 0), (94, 59), (95, 2), (96, 0), (300, ""),
+        (93, 2), (6, "Variable"), (93, 2), (90, 4), (1, "ctab"), *end,
+        (6, "Number"), (93, 2), (90, 1), (91, 7), *end,
+        (7, "ACFD_FIELD_VALUE"), (93, 4), (90, 4), (1, "PC-03"), *end,
+        (301, "PC-03"), (98, 5))
+    cls = DXFClass.new(doc=doc)
+    cls.update_dxf_attribs({
+        "name": "FIELD", "cpp_class_name": "AcDbField",
+        "app_name": "ObjectDBX Classes", "flags": 1152,
+        "was_a_proxy": 0, "is_an_entity": 0})
+    doc.classes.register(cls)
+
+    back = _saved_and_back(doc, tmp_path / "field.dwg")
+    (field,) = [o for o in back.objects if o.dxftype() == "FIELD"]
+    tags = [(t.code, t.value) for t in field.xtags.subclasses[-1]]
+    assert tags.count((1, "PC-03")) == 1 and (1, "ctab") in tags
+    assert (91, 7) in tags and (301, "PC-03") in tags

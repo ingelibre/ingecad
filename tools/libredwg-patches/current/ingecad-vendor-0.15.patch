@@ -1054,3 +1054,428 @@ index 9aa0492..d0481ff 100644
                LOG_TRACE ("%s.ctx.content.blk.rotation = %f [BD %d]\n",
                           obj->name, pair->value.d, pair->code);
                break;
+--- a/src/out_dxf.c
++++ b/src/out_dxf.c
+@@ -4206,8 +4206,8 @@
+         TABLE (STYLE);
+         COMMON_TABLE_CONTROL_FLAGS;
+         TABLE_WRITE_FIXUP_NUMENTRIES (STYLE);
+-        // Exclude empty-named STYLE entries (shape xrefs): ODA rejects empty
+-        // record names
++        // Exclude empty-named STYLE entries: ODA rejects empty record names.
++        // But not a shape file, which has none and is named by its LTYPEs
+         for (i = 0; i < num_entries; i++)
+           {
+             if (!_ctrl->entries || !_ctrl->entries[i])
+@@ -4216,7 +4216,7 @@
+             if (obj && obj->type == DWG_TYPE_STYLE)
+               {
+                 Dwg_Object_STYLE *_style = obj->tio.object->tio.STYLE;
+-                if (_style->name && !*_style->name)
++                if (_style->name && !*_style->name && !_style->is_shape)
+                   _ctrl->num_entries--;
+               }
+           }
+@@ -4232,7 +4232,7 @@
+             if (obj && obj->type == DWG_TYPE_STYLE)
+               {
+                 Dwg_Object_STYLE *_style = obj->tio.object->tio.STYLE;
+-                if (_style->name && !*_style->name)
++                if (_style->name && !*_style->name && !_style->is_shape)
+                   continue;
+                 error |= dwg_dxf_STYLE (dat, obj);
+               }
+--- a/src/in_dxf.c
++++ b/src/in_dxf.c
+@@ -8144,6 +8144,103 @@
+   return NULL;
+ }
+ 
++/* The payload of a FIELD value, its data_type being known.
++   Returns the pair that does not belong to it, NULL if all is well. */
++static Dxf_Pair *
++add_FIELD_value (Dwg_Object *restrict obj, Bit_Chain *restrict dat,
++                 Dwg_TABLE_value *restrict v, const char *restrict name)
++{
++  Dwg_Data *dwg = obj->parent;
++  Dxf_Pair *pair;
++
++  switch (v->data_type)
++    {
++    case 0: /* kUnknown */
++    case 1: /* kLong */
++      pair = dxf_read_pair (dat);
++      EXPECT_DXF (obj->name, value.data_long, 91);
++      v->data_long = pair->value.u;
++      LOG_TRACE ("FIELD.%s.data_long = %u [BL 91]\n", name, v->data_long);
++      break;
++    case 2: /* kDouble */
++      pair = dxf_read_pair (dat);
++      EXPECT_DXF (obj->name, value.data_double, 140);
++      v->data_double = pair->value.d;
++      LOG_TRACE ("FIELD.%s.data_double = %f [BD 140]\n", name,
++                 v->data_double);
++      break;
++    case 4: /* kString. and 2. TODO multiple lines */
++      pair = dxf_read_pair (dat);
++      EXPECT_DXF (obj->name, value.data_string, 1);
++      free (v->data_string);
++      v->data_string = strdup (pair->value.s.ptr);
++      LOG_TRACE ("FIELD.%s.data_string = %s [T 1]\n", name, v->data_string);
++      break;
++    case 8: /* kDate */
++      pair = dxf_read_pair (dat);
++      EXPECT_DXF (obj->name, value.data_size, 92);
++      v->data_size = 0;
++      if (pair->value.u)
++        {
++          BITCODE_BL size = pair->value.u;
++          dxf_free_pair (pair);
++          pair = dxf_read_pair (dat);
++          EXPECT_DXF (obj->name, value.data_date, 310);
++          if (strlen (pair->value.s.ptr) / 2 != size)
++            {
++              LOG_WARN ("FIELD.%s.data_size %u, ignore 310", name, size);
++            }
++          else
++            {
++              free (v->data_date);
++              v->data_date = (BITCODE_TF)xcalloc (size + 1, 1);
++              if (v->data_date
++                  && in_hex2bin (v->data_date, pair->value.s.ptr, size)
++                         == size)
++                v->data_size = size;
++            }
++        }
++      LOG_TRACE ("FIELD.%s.data_size = %u [BL 92]\n", name, v->data_size);
++      break;
++    case 16: /* kPoint */
++      pair = dxf_read_pair (dat);
++      EXPECT_DXF (obj->name, value.data_point.x, 11);
++      v->data_point.x = pair->value.d;
++      dxf_free_pair (pair);
++      pair = dxf_read_pair (dat);
++      EXPECT_DXF (obj->name, value.data_point.y, 21);
++      v->data_point.y = pair->value.d;
++      break;
++    case 32: /* k3dPoint */
++      pair = dxf_read_pair (dat);
++      EXPECT_DXF (obj->name, value.data_3dpoint.x, 11);
++      v->data_3dpoint.x = pair->value.d;
++      dxf_free_pair (pair);
++      pair = dxf_read_pair (dat);
++      EXPECT_DXF (obj->name, value.data_3dpoint.y, 21);
++      v->data_3dpoint.y = pair->value.d;
++      dxf_free_pair (pair);
++      pair = dxf_read_pair (dat);
++      EXPECT_DXF (obj->name, value.data_3dpoint.z, 31);
++      v->data_3dpoint.z = pair->value.d;
++      break;
++    case 64: /* kObjectId */
++      pair = dxf_read_pair (dat);
++      EXPECT_DXF (obj->name, value.data_handle, 330);
++      v->data_handle = dwg_add_handleref (dwg, 3, pair->value.u, obj);
++      LOG_TRACE ("FIELD.%s.data_handle = " FORMAT_REF " [H 330]\n", name,
++                 ARGS_REF (v->data_handle));
++      break;
++    default: /* 128 kBuffer, 256 kResBuf, 512 kGeneral since r2007 */
++      LOG_ERROR ("Unhandled data type %u in FIELD.%s", v->data_type, name);
++      v->data_type = 0;
++      v->data_long = 0;
++      return NULL;
++    }
++  dxf_free_pair (pair);
++  return NULL;
++}
++
+ // need fixed input, or we get a duplicate group 90, num_childs
+ static Dxf_Pair *
+ add_FIELD (Dwg_Object *restrict obj, Bit_Chain *restrict dat)
+@@ -8216,101 +8313,14 @@
+   FIELD_BL (evaluation_error_code, 96);
+   FIELD_T (evaluation_error_msg, 300);
+ 
+-  // Some DXF writers emit an evaluated value (type 90 + payload) before
+-  // num_childval (93). Tolerate and skip it.
++  // The evaluated value (type 90 + payload) stands before num_childval (93)
++  // up to r2004, and as key ACFD_FIELD_VALUE after the children since r2007
+   pair = dxf_read_pair (dat);
+   if (pair && pair->code == 90)
+     {
+-      BITCODE_BL data_type = pair->value.u;
++      o->value.data_type = pair->value.u;
+       dxf_free_pair (pair);
+-      switch (data_type)
+-        {
+-        case 0: /* kUnknown */
+-        case 1: /* kLong */
+-          pair = dxf_read_pair (dat);
+-          if (pair && pair->code != 91)
+-            LOG_ERROR ("FIELD: Unexpected DXF code %d, expected 91",
+-                       pair->code);
+-          dxf_free_pair (pair);
+-          pair = NULL;
+-          break;
+-        case 2: /* kDouble */
+-          pair = dxf_read_pair (dat);
+-          if (pair && pair->code != 140)
+-            LOG_ERROR ("FIELD: Unexpected DXF code %d, expected 140",
+-                       pair->code);
+-          dxf_free_pair (pair);
+-          pair = NULL;
+-          break;
+-        case 4: /* kString */
+-          pair = dxf_read_pair (dat);
+-          if (pair && pair->code != 1)
+-            LOG_ERROR ("FIELD: Unexpected DXF code %d, expected 1",
+-                       pair->code);
+-          dxf_free_pair (pair);
+-          pair = NULL;
+-          break;
+-        case 8: /* kDate */
+-          pair = dxf_read_pair (dat);
+-          if (pair && pair->code != 92)
+-            LOG_ERROR ("FIELD: Unexpected DXF code %d, expected 92",
+-                       pair->code);
+-          dxf_free_pair (pair);
+-          pair = NULL;
+-          // Optional 310 payload; ignore if present.
+-          pair = dxf_read_pair (dat);
+-          if (pair && pair->code == 310)
+-            {
+-              dxf_free_pair (pair);
+-              pair = NULL;
+-            }
+-          break;
+-        case 16: /* kPoint */
+-          pair = dxf_read_pair (dat);
+-          if (pair && pair->code != 11)
+-            LOG_ERROR ("FIELD: Unexpected DXF code %d, expected 11",
+-                       pair->code);
+-          dxf_free_pair (pair);
+-          pair = NULL;
+-          pair = dxf_read_pair (dat);
+-          if (pair && pair->code != 21)
+-            LOG_ERROR ("FIELD: Unexpected DXF code %d, expected 21",
+-                       pair->code);
+-          dxf_free_pair (pair);
+-          pair = NULL;
+-          break;
+-        case 32: /* k3dPoint */
+-          pair = dxf_read_pair (dat);
+-          if (pair && pair->code != 11)
+-            LOG_ERROR ("FIELD: Unexpected DXF code %d, expected 11",
+-                       pair->code);
+-          dxf_free_pair (pair);
+-          pair = NULL;
+-          pair = dxf_read_pair (dat);
+-          if (pair && pair->code != 21)
+-            LOG_ERROR ("FIELD: Unexpected DXF code %d, expected 21",
+-                       pair->code);
+-          dxf_free_pair (pair);
+-          pair = NULL;
+-          pair = dxf_read_pair (dat);
+-          if (pair && pair->code != 31)
+-            LOG_ERROR ("FIELD: Unexpected DXF code %d, expected 31",
+-                       pair->code);
+-          dxf_free_pair (pair);
+-          pair = NULL;
+-          break;
+-        case 64: /* kObjectId */
+-          pair = dxf_read_pair (dat);
+-          if (pair && pair->code != 330)
+-            LOG_ERROR ("FIELD: Unexpected DXF code %d, expected 330",
+-                       pair->code);
+-          dxf_free_pair (pair);
+-          pair = NULL;
+-          break;
+-        default:
+-          LOG_WARN ("Unknown data type in FIELD preamble: %u", data_type);
+-          break;
+-        }
++      pair = add_FIELD_value (obj, dat, &o->value, "value");
+       if (!pair)
+         pair = dxf_read_pair (dat);
+     }
+@@ -8342,7 +8352,6 @@
+           EXPECT_DXF (obj->name, childval[i].key, 6);
+           o->childval[i].key = strdup (pair->value.s.ptr);
+           dxf_free_pair (pair);
+-        next_field:
+           pair = dxf_read_pair (dat);
+           // AutoCAD uses group 93 for the data type here (some writers use
+           // 90); accept either, but do not abort on other codes.
+@@ -8352,124 +8361,27 @@
+           LOG_TRACE ("FIELD.childval[%u].value.data_type = %u [BL %d]\n", i,
+                      o->childval[i].value.data_type, pair->code);
+           dxf_free_pair (pair);
+-          /*
+-            90
+-            140
+-            7  ACFD_FIELD_VALUE
+-            90
+-            91
+-          */
+-          switch (o->childval[i].value.data_type)
+-            {
+-            case 0:                                            /* kUnknown */
+-              SUB_FIELD_BL (childval[i], value.data_long, 91); // string length
+-              break;
+-            case 1: /* kLong */
+-              SUB_FIELD_BL (childval[i], value.data_long, 91);
+-              break;
+-            case 2: /* kDouble */
+-              // SUB_FIELD_BD (childval[i],value.data_double, 140, RD);
+-              pair = dxf_read_pair (dat);
+-              EXPECT_DXF (obj->name, childval[i].value.data_double, 140);
+-              o->childval[i].value.data_double = pair->value.d;
+-              LOG_TRACE (
+-                  "FIELD.childval[%u].value.data_double = %f [RD 140]\n", i,
+-                  pair->value.d);
+-              dxf_free_pair (pair);
+-              break;
+-            case 4: /* kString */
+-              SUB_FIELD_T (childval[i], value.data_string,
+-                           1); /* and 2. TODO multiple lines */
+-              break;
+-            case 8: /* kDate */
+-              SUB_FIELD_BL (childval[i], value.data_size, 92);
+-              // TODO SUB_FIELD_BINARY (childval[i],value.data_date,
+-              // SUB_FIELD_VALUE (childval[i],value.data_size), 310);
+-              break;
+-            case 16: /* kPoint */
+-              // SUB_FIELD_2BD (childval[i],value.data_point, 11);
+-              pair = dxf_read_pair (dat);
+-              EXPECT_DXF (obj->name, childval[i].value.data_point.x, 11);
+-              o->childval[i].value.data_point.x = pair->value.d;
+-              dxf_free_pair (pair);
+-
+-              pair = dxf_read_pair (dat);
+-              EXPECT_DXF (obj->name, childval[i].value.data_point.y, 21);
+-              o->childval[i].value.data_point.y = pair->value.d;
+-              dxf_free_pair (pair);
+-              LOG_TRACE (
+-                  "FIELD.childval[%u].value.data_point = (%f, %f) [2RD 11]\n",
+-                  i, o->childval[i].value.data_point.x,
+-                  o->childval[i].value.data_point.y);
+-              break;
+-            case 32: /* k3dPoint */
+-              pair = dxf_read_pair (dat);
+-              EXPECT_DXF (obj->name, childval[i].value.data_3dpoint.x, 11);
+-              o->childval[i].value.data_3dpoint.x = pair->value.d;
+-              dxf_free_pair (pair);
+-              pair = dxf_read_pair (dat);
+-              EXPECT_DXF (obj->name, childval[i].value.data_3dpoint.y, 21);
+-              o->childval[i].value.data_3dpoint.y = pair->value.d;
+-              dxf_free_pair (pair);
+-              pair = dxf_read_pair (dat);
+-              EXPECT_DXF (obj->name, childval[i].value.data_3dpoint.z, 31);
+-              o->childval[i].value.data_3dpoint.z = pair->value.d;
+-              dxf_free_pair (pair);
+-              LOG_TRACE ("FIELD.childval[%u].value.data_3dpoint = (%f, %f, "
+-                         "%f) [3RD 11]\n",
+-                         i, o->childval[i].value.data_3dpoint.x,
+-                         o->childval[i].value.data_3dpoint.y,
+-                         o->childval[i].value.data_3dpoint.z);
+-              break;
+-            case 64: /* kObjectId */
+-              pair = dxf_read_pair (dat);
+-              EXPECT_DXF (obj->name, childval[i].value.data_handle, 330);
+-              o->childval[i].value.data_handle
+-                  = dwg_add_handleref (dwg, 3, pair->value.u, obj);
+-              dxf_free_pair (pair);
+-              LOG_TRACE ("FIELD.childval[%u].value.data_handle = " FORMAT_REF
+-                         " [H %d]\n",
+-                         i, ARGS_REF (o->childval[i].value.data_handle), 330);
+-              // SUB_FIELD_HANDLE (childval[i],value.data_handle, -1, 330);
+-              break;
+-            case 128: /* kBuffer */
+-              LOG_ERROR ("Unknown data type in FIELD: \"kBuffer\".\n");
+-              break;
+-            case 256: /* kResBuf */
+-            case 512: /* kGeneral since r2007*/
+-            default:
+-              LOG_ERROR ("Unknown data type in FIELD: \"kResBuf\".\n");
+-              break;
+-              // case 512: /* kGeneral since r2007*/
+-              // SINCE (R_2007a) { SUB_FIELD_BL (childval[i],value.data_size,
+-              // 0); } else
+-              //  {
+-              //    LOG_ERROR (
+-              //               "Unknown data type in FIELD: \"kGeneral before "
+-              //               "R_2007\".\n")
+-              //  }
+-              break;
+-            }
+-        }
+-      // optional 7 Key (evaluated cache); hard-coded as ACFD_FIELD_VALUE
+-      pair = dxf_read_pair (dat);
+-      if (pair->code == 7)
+-        {
+-          dxf_free_pair (pair);
+-          // one more cached field: re-use the last child, never go beyond
+-          // the allocated num_childval (i == num_childval here)
+-          i = o->num_childval - 1;
+-          goto next_field;
+-        }
+-      else if (i + 1 == o->num_childval)
+-        {
+-          FIELD_T (value_string, 301);
++          pair = add_FIELD_value (obj, dat, &o->childval[i].value,
++                                  "childval.value");
++          if (pair)
++            return pair;
+         }
+     }
+-  if (!pair || pair->code != 301)
++  pair = dxf_read_pair (dat);
++  if (pair && pair->code == 7) // ACFD_FIELD_VALUE: its own value, since r2007
+     {
+-      FIELD_T (value_string, 301); // TODO: and 9 for subsequent >255 chunks
++      dxf_free_pair (pair);
++      pair = dxf_read_pair (dat);
++      if (!pair || pair->code != 90)
++        return pair;
++      o->value.data_type = pair->value.u;
++      dxf_free_pair (pair);
++      pair = add_FIELD_value (obj, dat, &o->value, "value");
++      if (pair)
++        return pair;
++      pair = dxf_read_pair (dat);
+     }
++  EXPECT_T_DXF ("value_string", 301); // TODO: and 9 for >255 chunks
+   FIELD_BL (value_string_length, 98); // ODA bug TV
+ 
+   return NULL;
+@@ -13889,8 +13801,8 @@
+         LOG_TRACE ("%s.%s = %d [B]\n", name, #bnam, bit);                     \
+       }
+ 
+-                  SET_CTRL_BIT (1, is_vertical);
+-                  SET_CTRL_BIT (4, is_shape);
++                  SET_CTRL_BIT (1, is_shape);
++                  SET_CTRL_BIT (4, is_vertical);
+                 }
+               else if (obj->fixedtype == DWG_TYPE_LAYER)
+                 {
+--- a/src/dwg.spec
++++ b/src/dwg.spec
+@@ -6321,15 +6321,14 @@
+     int64_t avail_bits = (int64_t)(dat->size * 8) - bit_position (dat);
+     if (avail_bits < 0)
+       avail_bits = 0;
+-    if (_obj->num_childval
+-        && (int64_t)_obj->num_childval * (int64_t)sizeof (Dwg_FIELD_ChildValue)
+-               > avail_bits)
++    // the key and the value take 6 bits at least, far less than the struct
++    if ((int64_t)_obj->num_childval * 6 > avail_bits)
+       {
+         LOG_WARN ("Truncate FIELD.num_childval from %u to 0", _obj->num_childval);
+         _obj->num_childval = 0;
+       }
+   }
+-  REPEAT (num_childval, childval, Dwg_FIELD_ChildValue)
++  REPEAT_C (num_childval, childval, Dwg_FIELD_ChildValue)
+   REPEAT_BLOCK
+       SUB_FIELD_T (childval[rcount1],key, 6);
+       TABLE_value_fields (childval[rcount1].value)

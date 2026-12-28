@@ -57,6 +57,11 @@
 - **Multileaders in a DWG**: one drawn in a new drawing was lost when it was
   saved as DWG. Those of a plan in a recent format lost their scale and the
   angle of their text.
+- **Three more things a DWG lost when it was saved**: the shape file of a
+  linetype drawn with shapes, such as a fence, without which another CAD
+  program refused the drawing; the vertical text styles, saved as something
+  else; and the fields of a plan in a recent format, so that a sheet number
+  no longer updated.
 - **Drawings saved as DWG open in other CAD programs without errors**: one with
   parametric constraints was refused as damaged, and every numbered block
   (each dimension has one), associative hatch and layer with a true colour was

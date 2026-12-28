@@ -72,6 +72,12 @@ New, made necessary by what 0.15 does differently:
   owner (`"AcDbBlockgrip"` was a typo). 160 corpus plans read back the same
   but for those three things. The angle of a multileader's text or block is in
   radians in a DXF: it was converted as if in degrees.
+- **Shape files, vertical styles and fields** (2026-12-28). `out_dxf.c` left
+  out every STYLE without a name, and a shape file has none: its LTYPE
+  pointed at nothing. `in_dxf.c` had the flags 1 (shape) and 4 (vertical) of a
+  STYLE swapped, and threw away a FIELD's own value and most of its
+  children's (`add_FIELD_value` reads both now). `dwg.spec`: a small FIELD
+  was read without children, its size compared with that of the C struct.
 - **Embedded pictures were read and written a byte at a time** (2026-12-27).
   `VALUE_BINARY` called `fprintf ("%02X")` for each byte, 70% of the time of
   a 92 MB plan with 36 OLE photos: whole lines from a table now
